@@ -100,7 +100,7 @@ test("GPT enhancement feeds the replacement instructions while preserving the de
     const direct = buildCharacterSwapPrompt(template, {}, values);
     assert.equal(direct.prompt_enhance, undefined);
     values.enhance_prompt = "on";
-    assert.throws(() => buildCharacterSwapPrompt(template, {}, values), /API 密钥/);
+    assert.throws(() => buildCharacterSwapPrompt(template, {}, values), /登录会员中心并绑定 Plus/);
     Object.assign(values, { prompt_api_key: "test-key", system_prompt: "只替换人物，不改变镜头", prompt_model: "chosen-model",
         prompt_skill: "chosen-skill", prompt_director: "文戏表演", prompt_intensity: "R1 写实克制", subject_prompt: "man on the left" });
     const prompt = buildCharacterSwapPrompt(template, {}, values);
@@ -204,15 +204,15 @@ test("missing node dependencies stop before any generation task is submitted", a
     assert.equal(queued, false);
 });
 
-test("the unified workflow preserves the project and connects character replacement", async () => {
+test("the unified workflow preserves the project and connects the character-swap module", async () => {
     const workflow = JSON.parse(await readFile(new URL("../examples/MiniMax_剪辑版.json", import.meta.url), "utf8"));
     const console = workflow.nodes.find(node => node.type === "CapCutMainConsole");
     const module = workflow.nodes.find(node => node.type === "CapCutMiniMaxH3CharacterSwapWorkflow");
     assert.ok(console);
     assert.ok(module);
-    assert.match(console.properties.capcut_project_id, /^[a-f0-9]{32}$/);
-    const link = workflow.links.find(entry => entry[1] === module.id && entry[3] === console.id);
+    assert.equal(console.properties.capcut_project_id, "ab22060659244492b69f7f968dbb9efe");
+    const link = workflow.links.find(item => item[1] === module.id && item[3] === console.id && item[5] === "CAPCUT_WORKFLOW");
     assert.ok(link);
-    assert.equal(console.inputs.find(input => input.name === "workflows.workflow_1").link, link[0]);
-    assert.equal(link[5], "CAPCUT_WORKFLOW");
+    assert.equal(console.inputs[link[4]].link, link[0]);
+    assert.ok(module.outputs[0].links.includes(link[0]));
 });

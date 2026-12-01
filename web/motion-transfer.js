@@ -10,7 +10,6 @@ export const fields = [
     { name: "enhance_prompt", label: "提示词处理", type: "select", default: "off", options: [
         { value: "off", label: "使用角色对应模板与补充要求" }, { value: "on", label: "原流程 GPT 看图描述并编排提示词" },
     ] },
-    { name: "prompt_api_key", label: "GPT 看图与编排 API 密钥", type: "password", default: "" },
     { name: "prompt_model", label: "GPT 看图与编排模型", type: "select", default: "gpt-5.6-sol", options: ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5"] },
     { name: "start_time", label: "驱动视频起始位置（秒）", type: "number", default: 0, min: 0, step: 0.1 },
     { name: "duration", label: "生成时长（秒，24 fps，自动对齐 H3 帧数）", type: "number", default: 5, step: 0.1 },
@@ -97,7 +96,7 @@ export function buildMotionTransferPrompt(template, configuration, values) {
     }
     const text = buildMotionTransferText(images.length, values.prompt, slots);
     const enhance = values.enhance_prompt === "on";
-    if (enhance && !values.prompt_api_key?.trim()) throw new Error("请填写 GPT 看图与编排 API 密钥，或选择使用角色对应模板");
+    if (enhance && !values.prompt_api_key?.trim()) throw new Error("请先登录会员中心并绑定 Plus，或选择使用角色对应模板");
     const imageScale = structuredClone(prompt["229"]), caption = structuredClone(prompt["368"]);
     let descriptions = text;
     for (const [index, file] of images.entries()) {

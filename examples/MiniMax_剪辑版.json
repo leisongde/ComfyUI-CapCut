@@ -77,7 +77,7 @@
       "outputs": [],
       "properties": {
         "Node name for S&R": "CapCutMainConsole",
-        "capcut_project_id": "b1d5dd25f94c46f0b14ddd5e634aee1c"
+        "capcut_project_id": "ab22060659244492b69f7f968dbb9efe"
       },
       "widgets_values": [
         "未命名工程",
@@ -941,10 +941,10 @@
   "config": {},
   "extra": {
     "ds": {
-      "scale": 0.3140495867768604,
+      "scale": 0.19500008492766907,
       "offset": [
-        -347.9247099857773,
-        744.0243058473999
+        3270.5095686984237,
+        1454.695018840819
       ]
     },
     "frontendVersion": "1.59.6",

@@ -2,6 +2,12 @@ import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 
 const CHANNEL = "raccoon-editing-v1";
+const MEMBER_KEY_STORAGE = "capcut.member.plus-key";
+
+function memberKey() {
+    try { return (window.sessionStorage?.getItem(MEMBER_KEY_STORAGE) || "").trim(); }
+    catch { return ""; }
+}
 let active;
 
 async function responseJson(response) {
@@ -64,12 +70,18 @@ export async function openStudio(node, providers) {
         if (operation === "capcut:workflow-models") {
             const connection = connections().find(item => String(item.node.id) === payload.id);
             if (!connection?.provider.loadModels) throw new Error("请连接 MiniMax H3 生视频模块");
-            return connection.provider.loadModels(payload.key);
+            const key = memberKey();
+            if (!key) throw new Error("请先登录会员中心并绑定 Plus");
+            return connection.provider.loadModels(key);
         }
         if (operation === "capcut:run-workflow") {
             const connection = connections().find(item => String(item.node.id) === payload.id);
             if (!connection) throw new Error("工作流已断开，请刷新连接");
             const settings = payload.settings;
+            const requiresMemberKey = payload.values?.enhance_prompt === "on";
+            const key = requiresMemberKey ? memberKey() : "";
+            if (requiresMemberKey && !key) throw new Error("请先登录会员中心并绑定 Plus");
+            payload.values = { ...payload.values, prompt_api_key: key };
             const usesMedia = connection.provider.usesMedia?.(payload.values) ?? true;
             const mediaFields = usesMedia ? (connection.provider.fields ?? []).filter(field => field.type === "media") : [];
             if (mediaFields.length) {

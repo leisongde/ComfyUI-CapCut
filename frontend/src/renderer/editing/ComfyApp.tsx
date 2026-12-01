@@ -23,6 +23,7 @@ import { FiltersView } from './FiltersView'
 import { AdjustmentView } from './AdjustmentView'
 import { AudioView } from './AudioView'
 import { ExportDialog } from './ExportDialog'
+import { MemberCenter } from './MemberCenter'
 import { AITracksPanel } from './AITracksPanel'
 import { translate } from './adapters/i18n'
 import { nativeStorageState, flushMedia } from './adapters/storage'
@@ -47,6 +48,7 @@ export class EditorErrorBoundary extends Component<{ children: ReactNode }, { er
 }
 export default function App() {
   const [loaded, setLoaded] = useState(false)
+  const [memberLoggedIn, setMemberLoggedIn] = useState<boolean | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     announceReady()
@@ -60,7 +62,7 @@ export default function App() {
   }, [])
   if (error) return <div className="desktop-message"><h2>工程打开失败</h2><p>{error}</p><button onClick={() => send({ type: 'exit' })}>返回 ComfyUI</button></div>
   if (!loaded) return <div className="desktop-message">正在打开剪辑工程…</div>
-  return <TooltipProvider><Runtime /><Shell /><Toaster richColors position="bottom-right" /></TooltipProvider>
+  return <TooltipProvider>{memberLoggedIn === true && <Runtime />}<Shell memberLoggedIn={memberLoggedIn} onAuthChange={setMemberLoggedIn} /><Toaster richColors position="bottom-right" /></TooltipProvider>
 }
 function Runtime() {
   useEditorActions(); useKeybindingsListener()
@@ -72,11 +74,12 @@ function Runtime() {
   }, [])
   return null
 }
-function Shell() {
+function Shell({ memberLoggedIn, onAuthChange }: { memberLoggedIn: boolean | null; onAuthChange: (loggedIn: boolean) => void }) {
   const editor = useEditor(), project = editor.project.getActive()
   const status = useSyncExternalStore(save.subscribe, save.getSnapshot)
   const [busy, setBusy] = useState(false), [projects, setProjects] = useState<EditingProjectSummary[] | null>(null)
   const [deleting, setDeleting] = useState<EditingProjectSummary | null>(null)
+  const [memberOpen, setMemberOpen] = useState(false)
   const action = async (perform: () => Promise<unknown>) => { setBusy(true); try { await perform() } catch (error) { toast.error((error as Error).message) } finally { setBusy(false) } }
   const open = async (id: string) => { await flush(); await editor.project.loadProject({ id }); setProjects(null); await flush() }
   const remove = async (id: string) => {
@@ -96,10 +99,10 @@ function Shell() {
   }
   return <div className="desktop-editor"><header className="desktop-header">
     <button aria-label="返回 ComfyUI 画布" disabled={busy} onClick={() => void action(async () => { await flush(); editor.playback.pause(); send({ type: 'exit' }) })}><ArrowLeft size={18} /></button><strong>大众剪辑</strong><span className="header-divider" />
-    <input key={project.metadata.id + project.metadata.name} className="project-name" aria-label="工程名称" defaultValue={project.metadata.name} onBlur={event => { const name = event.target.value.trim(); if (name && name !== project.metadata.name) void action(async () => { await editor.project.renameProject({ id: project.metadata.id, name }); await flush() }) }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+    <input disabled={memberLoggedIn !== true} key={project.metadata.id + project.metadata.name} className="project-name" aria-label="工程名称" defaultValue={project.metadata.name} onBlur={event => { const name = event.target.value.trim(); if (name && name !== project.metadata.name) void action(async () => { await editor.project.renameProject({ id: project.metadata.id, name }); await flush() }) }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
     <span className={`save-status ${status.error ? 'save-error' : ''}`} role="status">{status.error || (status.saving ? '正在保存…' : status.dirty ? '有未保存修改' : '已保存')}</span><div className="header-actions">
-    <button disabled={busy} onClick={() => void action(async () => { await flush(); const result = await request<any>('projects:create'); await open(result.metadata.id) })}><Plus size={16} />新建</button>
-    <button disabled={busy} onClick={() => void action(async () => { await flush(); setProjects(await request('projects:list')) })}><FolderOpen size={16} />打开</button><button disabled={busy} onClick={() => void action(async () => { await flush(); toast.success('工程已保存到本机') })}><Save size={16} />保存</button><ExportDialog /></div></header>
+    <MemberCenter open={memberOpen} onOpenChange={setMemberOpen} onAuthChange={onAuthChange} /><button disabled={busy || memberLoggedIn !== true} onClick={() => void action(async () => { await flush(); const result = await request<any>('projects:create'); await open(result.metadata.id) })}><Plus size={16} />新建</button>
+    <button disabled={busy || memberLoggedIn !== true} onClick={() => void action(async () => { await flush(); setProjects(await request('projects:list')) })}><FolderOpen size={16} />打开</button><button disabled={busy || memberLoggedIn !== true} onClick={() => void action(async () => { await flush(); toast.success('工程已保存到本机') })}><Save size={16} />保存</button><ExportDialog disabled={busy || memberLoggedIn !== true} /></div></header>
     <div className="desktop-panels"><ResizablePanelGroup direction="vertical"><ResizablePanel defaultSize={50} minSize={30}><ResizablePanelGroup direction="horizontal"><ResizablePanel defaultSize={30} minSize={22}><AssetsPanel /></ResizablePanel><ResizableHandle withHandle /><ResizablePanel defaultSize={48} minSize={25}><PreviewPanel /></ResizablePanel><ResizableHandle withHandle /><ResizablePanel defaultSize={22} minSize={18}><PropertiesPanel /></ResizablePanel></ResizablePanelGroup></ResizablePanel><ResizableHandle withHandle /><ResizablePanel defaultSize={50} minSize={25}>
       <div className="desktop-timeline-stack"><ResizablePanelGroup direction="vertical">
         <ResizablePanel defaultSize={55} minSize={20}><AITracksPanel key={project.metadata.id} /></ResizablePanel>
@@ -107,6 +110,7 @@ function Shell() {
         <ResizablePanel defaultSize={45} minSize={25}><div className="desktop-native-timeline"><Timeline /></div></ResizablePanel>
       </ResizablePanelGroup></div>
     </ResizablePanel></ResizablePanelGroup></div>
+    {memberLoggedIn !== true && <div className="member-gate" role="dialog" aria-modal="true" aria-label="会员登录"><div className="member-gate-card"><h2>请先登录会员中心</h2><p>{memberLoggedIn === null ? '正在检查登录状态…' : '注册或登录 Sub2API 会员后才能使用大众剪辑。'}</p><button type="button" disabled={memberLoggedIn === null} onClick={() => setMemberOpen(true)}>登录 / 注册</button></div></div>}
     <Dialog open={projects !== null} onOpenChange={open => { if (!open && !busy) { setProjects(null); setDeleting(null) } }}><DialogContent><DialogHeader><DialogTitle>{deleting ? '删除工程' : '打开工程'}</DialogTitle><DialogDescription>{deleting ? `确定删除工程“${deleting.name}”？删除后无法恢复，素材文件和已导出的视频会保留。` : '工程与素材保存在当前 ComfyUI 中。'}</DialogDescription></DialogHeader>
       {deleting ? <div className="studio-project-delete-actions"><button disabled={busy} onClick={() => setDeleting(null)}>取消</button><button className="studio-project-delete" disabled={busy} onClick={() => void action(() => remove(deleting.id))}>{busy ? '正在删除…' : '确认删除'}</button></div> : <div className="studio-project-list">{projects?.map(item => <div className="studio-project-row" key={item.id}><button className="studio-project-open" disabled={busy} onClick={() => void action(() => open(item.id))}><span>{item.name}</span><small>{new Date(item.updatedAt).toLocaleString()}</small></button><button className="studio-project-delete" aria-label={`删除工程：${item.name}`} disabled={busy} onClick={() => setDeleting(item)}><Trash2 size={15} />删除</button></div>)}</div>}
     </DialogContent></Dialog></div>

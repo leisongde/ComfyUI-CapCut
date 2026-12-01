@@ -17,9 +17,12 @@ async function setup(draftValues = values, options = {}) {
     const requested = new Promise(resolve => { submitted = resolve; });
     const result = new Promise((resolve, reject) => { finish = resolve; fail = reject; });
     const calls = [], assets = [];
+    const memberKey = options.motionKey ?? options.key ?? draftValues.prompt_api_key ?? 'session-only-key';
+    const sessionStorage = { getItem: name => name === 'capcut.member.plus-key' ? memberKey : null,
+        setItem() {}, removeItem() {} };
     const context = vm.createContext({ crypto: options.crypto ?? globalThis.crypto, File, Uint8Array, CustomEvent,
         Math: options.random ? Object.assign(Object.create(Math), { random: options.random }) : Math,
-        window: { dispatchEvent() {} }, console });
+        window: { dispatchEvent() {}, sessionStorage }, console });
     const mocks = {
         [new URL('bridge.ts', editing).href]: { request: async (operation, payload, transfer, timeout, progress) => {
             calls.push({ operation, payload });
@@ -753,7 +756,7 @@ test('motion transfer uses its supplied key for automatic prompts and keeps the 
     for (const audio_mode of ['source', 'mute']) for (const key of ['', '  motion-test-key  ']) {
         const motionValues = { task_type: 'MotionTransfer', duration: 6.3, source_video: 'driver',
             character_images: ['red', 'yellow'], character_slots: [1, 5], megapixels: 0.8, aspect_ratio: '16:9 (Widescreen)',
-            seed_mode: 'fixed', seed: '375540071883589', enhance_prompt: 'off', prompt_api_key: key, prompt_model: 'chosen-model', prompt: 'unused prompt', audio_mode };
+            seed_mode: 'fixed', seed: '375540071883589', enhance_prompt: key.trim() ? 'on' : 'off', prompt_api_key: key, prompt_model: 'chosen-model', prompt: 'unused prompt', audio_mode };
         const env = await setup(motionValues, { random: () => assert.fail('a fixed seed must not draw a random number') });
         const task = env.api.generateTextToVideo(env.editor, env.shotId, 'motion-module', motionValues);
         const slot = env.editor.timeline.getTracks().flatMap(track => track.elements)[0];
@@ -790,10 +793,10 @@ test('motion transfer uses its supplied key for automatic prompts and keeps the 
     }
 });
 
-test('saved motion shots use their separate local key for single and batch generation without putting it in the project', async () => {
+test('saved motion shots use the browser session key for single and batch generation without putting it in the project', async () => {
     for (const key of ['', 'saved-motion-key']) for (const single of [true, false]) {
         const draft = { task_type: 'MotionTransfer', duration: 5, source_video: 'driver', character_images: ['person'], character_slots: [1],
-            prompt_api_key: 'discard-this-key', enhance_prompt: 'off', selflift_enabled: true, refine_enabled: true, refine_megapixels: '1.2' };
+            prompt_api_key: 'discard-this-key', enhance_prompt: key ? 'on' : 'off', selflift_enabled: true, refine_enabled: true, refine_megapixels: '1.2' };
         const env = await setup(draft, { key: 'other-provider-key', motionKey: key,
             modules: [{ id: 'motion', nodeType: 'CapCutMotionTransferWorkflow', fields: [{ name: 'prompt_model', default: 'chosen-model' }] }],
             media: [{ id: 'driver', type: 'video' }, { id: 'person', type: 'image' }],
@@ -807,7 +810,7 @@ test('saved motion shots use their separate local key for single and batch gener
         assert.equal(submitted.values.selflift_enabled, true);
         assert.equal(submitted.values.refine_enabled, true);
         assert.equal(submitted.values.refine_megapixels, '1.2');
-        assert.ok(env.calls.some(call => call.operation === 'capcut:motion-transfer-key:get'));
+        assert.ok(!env.calls.some(call => call.operation === 'capcut:motion-transfer-key:get'));
         for (const secret of ['saved-motion-key', 'other-provider-key', 'discard-this-key'])
             assert.ok(!JSON.stringify(env.planning()).includes(secret));
     }
@@ -926,7 +929,7 @@ test('saved shots run without an API key when enhancement is off and default to 
     const restored = JSON.parse(JSON.stringify(env.planning()));
     delete restored.scenes[0].settings.enhance_prompt;
     env.setPlanning(restored);
-    await assert.rejects(env.api.generateAIShots(env.editor, [env.shotId]), /API Key/);
+    await assert.rejects(env.api.generateAIShots(env.editor, [env.shotId]), /登录会员中心/);
     assert.equal(env.calls.filter(call => call.operation === 'capcut:run-workflow').length, 3);
 });
 
@@ -1071,7 +1074,7 @@ test('saved-shot generation routes every supported mode to its own module and va
     const noModule = await setup({ ...values, task_type: 'T2VA' }, { modules: [] });
     await assert.rejects(noModule.api.generateAIShots(noModule.editor, [noModule.shotId]), /连接.*工作流模块/);
     const noKey = await setup({ ...values, task_type: 'T2VA' }, { key: '' });
-    await assert.rejects(noKey.api.generateAIShots(noKey.editor, [noKey.shotId]), /API Key/);
+    await assert.rejects(noKey.api.generateAIShots(noKey.editor, [noKey.shotId]), /登录会员中心/);
 });
 
 test('reopening recovers disconnected generation slots while live requests stay active', async () => {

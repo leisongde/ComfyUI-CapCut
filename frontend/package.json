@@ -23,6 +23,7 @@
     "mediabunny": "1.29.1",
     "motion": "12.43.0",
     "radix-ui": "1.7.0",
+    "qrcode": "1.5.4",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "react-resizable-panels": "2.1.9",

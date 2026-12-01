@@ -5,6 +5,7 @@ import { processMediaAssets } from '@/lib/media/processing'
 import { getMediaTypeFromFile } from '@/lib/media/media-utils'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { request } from './bridge'
+import { getMemberKey } from './member-key'
 import { MediaUpload } from './MediaUpload'
 import { SamplingOptions } from './SamplingOptions'
 import { PromptEditor, type PromptReference } from './PromptEditor'
@@ -40,11 +41,9 @@ export function CharacterSwapDialog({ open, onOpenChange, position, draftId, ini
   const [error, setError] = useState('')
   const [models, setModels] = useState<string[]>([])
   const [loadingModels, setLoadingModels] = useState(false)
-  const [savingKey, setSavingKey] = useState(false)
-  const keyWrites = useRef<Promise<unknown>>(Promise.resolve())
   const modelRequest = useRef(0)
   const enhancementEnabled = values.enhance_prompt === 'on'
-  const disabled = loading || busy || Boolean(uploading) || savingKey
+  const disabled = loading || busy || Boolean(uploading)
   const assetFor = (field: typeof mediaFields[number]) => assets.find(asset => asset.id === values[field.name] && asset.type === field.kind)
   const references: PromptReference[] = mediaFields.flatMap(field => {
     const asset = assetFor(field)
@@ -64,13 +63,13 @@ export function CharacterSwapDialog({ open, onOpenChange, position, draftId, ini
     setModels([])
     setError(generationError ?? '')
     void Promise.all([request<Module[]>('capcut:workflows' as never),
-      keyWrites.current.catch(() => {}).then(() => request<{ key: string }>('capcut:minimax-key:get' as never))
+      Promise.resolve(getMemberKey())
     ]).then(([modules, saved]) => {
       if (!active) return
       const connected = modules.find(item => item.nodeType === 'CapCutMiniMaxH3CharacterSwapWorkflow')
       if (!connected) throw new Error('请在 ComfyUI 画布将“CapCut MiniMax H3 人物替换”连接到主控台，再打开面板。')
       setModule(connected)
-      setValues({ ...Object.fromEntries(connected.fields.map(field => [field.name, field.default])), ...initialValues, task_type: 'CharacterSwap', start_time: 0, prompt_api_key: saved.key })
+      setValues({ ...Object.fromEntries(connected.fields.map(field => [field.name, field.default])), ...initialValues, task_type: 'CharacterSwap', start_time: 0, prompt_api_key: saved })
     }).catch(error => { if (active) setError(error.message) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false; uploadRequest.current++; modelRequest.current++ }
   }, [open, draftId])
@@ -92,15 +91,10 @@ export function CharacterSwapDialog({ open, onOpenChange, position, draftId, ini
     } catch (error) { if (current === uploadRequest.current) setError((error as Error).message) }
     finally { if (current === uploadRequest.current) setUploading('') }
   }
-  const saveKey = () => {
-    const key = String(values.prompt_api_key ?? '').trim()
-    const write = keyWrites.current.catch(() => {}).then(() => request('capcut:minimax-key:set' as never, { key }))
-    keyWrites.current = write
-    return write
-  }
   const refreshModels = async (automatic = false) => {
-    const key = String(values.prompt_api_key ?? '').trim()
+    const key = getMemberKey()
     if (!key || !module) return
+    setValues(previous => ({ ...previous, prompt_api_key: key }))
     const current = ++modelRequest.current
     setLoadingModels(true)
     if (!automatic) setError('')
@@ -122,18 +116,15 @@ export function CharacterSwapDialog({ open, onOpenChange, position, draftId, ini
       for (const field of mediaFields) if (!assetFor(field)) { setError(`请先上传${field.label}`); return }
       if (!String(values.subject_prompt ?? '').trim()) { setError('请描述原视频中需要被替换的人物'); return }
       if (!String(values.prompt ?? '').trim()) { setError('请填写人物替换提示词'); return }
-      if (enhancementEnabled && !String(values.prompt_api_key ?? '').trim()) { setError('请填写 GPT 优化提示词的 API Key'); return }
+      if (enhancementEnabled && !getMemberKey()) { setError('请先登录会员中心并绑定 Plus'); return }
     }
-    setSavingKey(true)
     setError('')
-    try {
-      await saveKey()
-      const parameters = { ...values, task_type: 'CharacterSwap', start_time: 0 }
-      if (generate) onGenerate(module.id, parameters)
-      else onSave(parameters)
-      onOpenChange(false)
-    } catch (error) { setError((error as Error).message) }
-    finally { setSavingKey(false) }
+    const key = getMemberKey()
+    if (enhancementEnabled && !key) { setError('请先登录会员中心并绑定 Plus'); return }
+    const parameters = { ...values, task_type: 'CharacterSwap', start_time: 0, prompt_api_key: key }
+    if (generate) onGenerate(module.id, parameters)
+    else onSave(parameters)
+    onOpenChange(false)
   }
   const options = (name: string) => module?.fields.find(field => field.name === name)?.options ?? []
 
@@ -178,13 +169,7 @@ export function CharacterSwapDialog({ open, onOpenChange, position, draftId, ini
               {options.map(option => <option key={typeof option === 'string' ? option : option.value} value={typeof option === 'string' ? option : option.value}>{typeof option === 'string' ? option : option.label}</option>)}
             </select></label>
           })}</div>
-          <label>API Key<input aria-label="API Key" type="password" autoComplete="off" value={String(values.prompt_api_key ?? '')} onBlur={() => { void saveKey().catch(error => setError(`Key 保存失败：${error.message}`)); void refreshModels() }} onChange={event => {
-            modelRequest.current++
-            setLoadingModels(false)
-            setModels([])
-            update('prompt_api_key', event.target.value)
-          }} /></label>
-          <div className="text-to-video-key"><small>与其他生视频组件共用本机保存的 Key。</small><button type="button" disabled={loadingModels || !values.prompt_api_key} onMouseDown={event => event.preventDefault()} onClick={() => void refreshModels()}><RefreshCw size={12} />{loadingModels ? '读取中…' : '刷新模型'}</button></div>
+          <div className="text-to-video-key"><small>{getMemberKey() ? '已自动绑定当前会员的 Plus 服务。' : '请先登录会员中心并开通 Plus。'}</small><button type="button" disabled={loadingModels || !getMemberKey()} onMouseDown={event => event.preventDefault()} onClick={() => void refreshModels()}><RefreshCw size={12} />{loadingModels ? '读取中…' : '刷新模型'}</button></div>
         </>}
         <div className="text-to-video-grid">
           <label>时长（秒）<input aria-label="时长（秒）" type="number" min={4} max={15} step="any" required value={String(values.duration ?? 5)} onChange={event => update('duration', event.target.value)} /></label>
@@ -195,7 +180,7 @@ export function CharacterSwapDialog({ open, onOpenChange, position, draftId, ini
         <label>声音处理<select aria-label="声音处理" value={String(values.audio_mode ?? 'source')} onChange={event => update('audio_mode', event.target.value)}>{options('audio_mode').map(option => <option key={typeof option === 'string' ? option : option.value} value={typeof option === 'string' ? option : option.value}>{typeof option === 'string' ? option : option.label}</option>)}</select><small>原视频没有音轨时请选择“静音”。</small></label>
       </fieldset>
       {error && <p role="alert" className="text-to-video-error">{error}</p>}
-      <div className="text-to-video-actions"><span role="status">{loading ? '正在读取工作流选项…' : uploading ? '正在保存素材…' : savingKey ? '正在保存 Key…' : busy ? '正在生成，关闭后可在轨道查看进度。' : 'MiniMax H3 人物替换'}</span><div>
+      <div className="text-to-video-actions"><span role="status">{loading ? '正在读取工作流选项…' : uploading ? '正在保存素材…' : busy ? '正在生成，关闭后可在轨道查看进度。' : 'MiniMax H3 人物替换'}</span><div>
         <button type="submit" disabled={disabled || loadingModels || !module}><Sparkles size={15} />{busy ? '生成中…' : '生成'}</button>
         <button type="button" disabled={disabled || !module} onClick={() => void complete()}><Check size={15} />完成</button>
       </div></div>

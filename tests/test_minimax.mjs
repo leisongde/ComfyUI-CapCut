@@ -272,7 +272,7 @@ test("first and last frame generation maps nodes 71 and 72, selects FL2VA and ig
 test("prompt enhancement requires an explicit session key and never changes the template", async () => {
     const { buildMinimaxPrompt, values } = await adapter();
     values.enhance_prompt = "on";
-    assert.throws(() => buildMinimaxPrompt(template, {}, values), /API 密钥/);
+    assert.throws(() => buildMinimaxPrompt(template, {}, values), /登录会员中心并绑定 Plus/);
     values.prompt_api_key = "test-session-key";
     const prompt = buildMinimaxPrompt(template, {}, values);
     assert.equal(prompt["73"].inputs["API 密钥"], "test-session-key");
@@ -569,17 +569,17 @@ test("cancelled and failed tasks stop waiting with an actionable error", async (
     await assert.rejects(() => failed.waitForVideo("bad"), /Test model failed/);
 });
 
-test("the unified workflow preserves the project and connects the MiniMax module", async () => {
+test("the unified workflow includes the H3 module and connects it to the console", async () => {
     const workflow = JSON.parse(await readFile(new URL("../examples/MiniMax_剪辑版.json", import.meta.url), "utf8"));
     const console = workflow.nodes.find(node => node.type === "CapCutMainConsole");
     const module = workflow.nodes.find(node => node.type === "CapCutMiniMaxH3Workflow");
     assert.ok(console);
     assert.ok(module);
-    assert.match(console.properties.capcut_project_id, /^[a-f0-9]{32}$/);
-    const link = workflow.links.find(entry => entry[1] === module.id && entry[3] === console.id);
+    assert.equal(console.properties.capcut_project_id, "ab22060659244492b69f7f968dbb9efe");
+    const link = workflow.links.find(item => item[1] === module.id && item[3] === console.id && item[5] === "CAPCUT_WORKFLOW");
     assert.ok(link);
-    assert.equal(console.inputs.find(input => input.name === "workflows.workflow_0").link, link[0]);
-    assert.equal(link[5], "CAPCUT_WORKFLOW");
+    assert.equal(console.inputs[link[4]].link, link[0]);
+    assert.ok(module.outputs[0].links.includes(link[0]));
 });
 
 test('continuity anchors the previous tail at frame zero and trims both streams to the requested duration', async () => {

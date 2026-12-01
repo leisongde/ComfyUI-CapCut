@@ -54,33 +54,14 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         form.add_field("bytes", data, filename="resource.bin")
         return form
 
-    async def test_minimax_key_persists_per_user_outside_projects_and_can_be_cleared(self):
-        self.assertEqual(await self.op("capcut:minimax-key:get", {}), {"key": ""})
-        saved = await self.op("capcut:minimax-key:set", {"key": "  local-test-key  "})
-        self.assertEqual(saved, {"saved": True})
-        self.assertEqual(await self.op("capcut:minimax-key:get", {}), {"key": "local-test-key"})
-        self.assertEqual(await self.op("capcut:minimax-key:get", {}, user="another-user"), {"key": ""})
-        self.assertNotIn("local-test-key", json.dumps(await self.op("projects:load", {"id": self.id})))
-        path = self.directory / "user" / "default" / "capcut" / "minimax-key.json"
-        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"prompt_api_key": "local-test-key"})
-        self.assertEqual(await self.op("capcut:minimax-key:set", {"key": ""}), {"saved": False})
-        self.assertEqual(await self.op("capcut:minimax-key:get", {}), {"key": ""})
-        self.assertFalse(path.exists())
-
-    async def test_motion_transfer_key_is_separate_per_user_and_not_stored_in_projects(self):
-        await self.op("capcut:minimax-key:set", {"key": "other-provider-key"})
-        self.assertEqual(await self.op("capcut:motion-transfer-key:get", {}), {"key": ""})
-        self.assertEqual(await self.op("capcut:motion-transfer-key:set", {"key": "  motion-test-key  "}), {"saved": True})
-        self.assertEqual(await self.op("capcut:motion-transfer-key:get", {}), {"key": "motion-test-key"})
-        self.assertEqual(await self.op("capcut:motion-transfer-key:get", {}, user="another-user"), {"key": ""})
-        self.assertEqual(await self.op("capcut:minimax-key:get", {}), {"key": "other-provider-key"})
-        self.assertNotIn("motion-test-key", json.dumps(await self.op("projects:load", {"id": self.id})))
-        path = self.directory / "user" / "default" / "capcut" / "motion-transfer-key.json"
-        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"prompt_api_key": "motion-test-key"})
-        self.assertEqual(await self.op("capcut:motion-transfer-key:set", {"key": ""}), {"saved": False})
-        self.assertEqual(await self.op("capcut:motion-transfer-key:get", {}), {"key": ""})
-        self.assertFalse(path.exists())
-        self.assertEqual(await self.op("capcut:minimax-key:get", {}), {"key": "other-provider-key"})
+    async def test_member_status_uses_session_without_legacy_key_files(self):
+        state = await self.op("capcut:member:status", {})
+        self.assertFalse(state["logged_in"])
+        self.assertEqual(state["key_status"], "none")
+        directory = self.directory / "user" / "default" / "capcut"
+        self.assertFalse((directory / "member-session.json").exists())
+        self.assertFalse((directory / "minimax-key.json").exists())
+        self.assertFalse((directory / "motion-transfer-key.json").exists())
 
     async def test_delete_project_removes_documents_and_index_but_keeps_media_and_exports(self):
         other = await self.op("projects:create", {"name": "保留的工程"})

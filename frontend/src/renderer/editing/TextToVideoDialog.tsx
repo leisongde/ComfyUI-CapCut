@@ -5,6 +5,7 @@ import { processMediaAssets } from '@/lib/media/processing'
 import { getMediaTypeFromFile } from '@/lib/media/media-utils'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { request } from './bridge'
+import { getMemberKey } from './member-key'
 import { MediaUpload } from './MediaUpload'
 import { SamplingOptions } from './SamplingOptions'
 import { PromptEditor, type PromptReference } from './PromptEditor'
@@ -50,8 +51,6 @@ export function TextToVideoDialog({ open, onOpenChange, mode, position, draftId,
   const [models, setModels] = useState<string[]>([])
   const [loading, setLoading] = useState(false), [loadingModels, setLoadingModels] = useState(false)
   const [error, setError] = useState('')
-  const [savingKey, setSavingKey] = useState(false)
-  const keyWrites = useRef<Promise<unknown>>(Promise.resolve())
   const modelRequest = useRef(0)
   const referenceEdit = mode === 'V2VARef'
   const videoEdit = mode === 'V2VA' || referenceEdit
@@ -87,14 +86,12 @@ export function TextToVideoDialog({ open, onOpenChange, mode, position, draftId,
     setModule(null)
     setLoading(true)
     setError(generationError ?? '')
-    void Promise.all([request<Module[]>('capcut:workflows' as never),
-      keyWrites.current.catch(() => {}).then(() => request<{ key: string }>('capcut:minimax-key:get' as never))
-    ]).then(([modules, saved]) => {
+    void Promise.all([request<Module[]>('capcut:workflows' as never), Promise.resolve(getMemberKey())]).then(([modules, saved]) => {
       if (!active) return
       const connected = modules.find(item => item.nodeType === 'CapCutMiniMaxH3Workflow')
       setModule(connected ?? null)
       if (!connected) throw new Error('请在 ComfyUI 画布将“CapCut MiniMax H3 生视频”连接到主控台，再打开面板。')
-      setValues({ ...Object.fromEntries(connected.fields.map(field => [field.name, field.default])), ...(videoEdit ? { prompt: '' } : {}), system_prompt: '不要背景音乐', enhance_prompt: 'on', ...initialValues, ...(guideFrames !== undefined ? { continuity_frames: guideFrames } : {}), task_type: mode, prompt_api_key: saved.key })
+      setValues({ ...Object.fromEntries(connected.fields.map(field => [field.name, field.default])), ...(videoEdit ? { prompt: '' } : {}), system_prompt: '不要背景音乐', enhance_prompt: 'on', ...initialValues, ...(guideFrames !== undefined ? { continuity_frames: guideFrames } : {}), task_type: mode, prompt_api_key: saved })
     }).catch(error => { if (active) setError(error.message) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false; uploadRequest.current++; modelRequest.current++ }
   }, [open, draftId, mode, guideFrames])
@@ -126,8 +123,9 @@ export function TextToVideoDialog({ open, onOpenChange, mode, position, draftId,
     finally { if (current === uploadRequest.current) setUploading(false) }
   }
   const refreshModels = async (automatic = false) => {
-    const key = String(values.prompt_api_key ?? '').trim()
+    const key = getMemberKey()
     if (!enhancementEnabled || !key || !module) return
+    setValues(previous => ({ ...previous, prompt_api_key: key }))
     const current = ++modelRequest.current
     setLoadingModels(true)
     if (!automatic) setError('')
@@ -145,12 +143,6 @@ export function TextToVideoDialog({ open, onOpenChange, mode, position, draftId,
     if (open && !loading && module && enhancementEnabled) void refreshModels(true)
   }, [loading, module, enhancementEnabled])
 
-  const saveKey = () => {
-    const key = String(values.prompt_api_key ?? '').trim()
-    const write = keyWrites.current.catch(() => {}).then(() => request('capcut:minimax-key:set' as never, { key }))
-    keyWrites.current = write
-    return write
-  }
   const complete = async (generate = false) => {
     if (busy) { onOpenChange(false); return }
     const numbers = form.current?.querySelectorAll<HTMLInputElement>('input[type="number"]') ?? []
@@ -164,23 +156,21 @@ export function TextToVideoDialog({ open, onOpenChange, mode, position, draftId,
         setError(`请先上传${field.label}`); return
       }
     }
-    setSavingKey(true)
     setError('')
-    try {
-      await saveKey()
-      if (generate) onGenerate(module!.id, values)
-      else onSave(values)
-      onOpenChange(false)
-    } catch (error) { setError(`保存失败：${(error as Error).message}`) }
-    finally { setSavingKey(false) }
+    const key = getMemberKey()
+    if (enhancementEnabled && !key) { setError('请先登录会员中心并绑定 Plus'); return }
+    const parameters = { ...values, prompt_api_key: key }
+    if (generate) onGenerate(module!.id, parameters)
+    else onSave(parameters)
+    onOpenChange(false)
   }
 
   return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className="text-to-video-dialog" onEscapeKeyDown={event => {
     if (form.current?.querySelector('.prompt-editor[aria-expanded="true"]')) event.preventDefault()
   }}>
     <DialogHeader><DialogTitle>{mode === 'T2VA' ? <Sparkles size={18} /> : videoEdit ? <Video size={18} /> : <ImagePlus size={18} />}{title}</DialogTitle><DialogDescription>AI {position.trackIndex + 1} · 从 {position.startTime.toFixed(2)} 秒开始。完成可先保存 AI 片段，生成时会在视频轨道预留位置。</DialogDescription></DialogHeader>
-    <form ref={form} className="text-to-video-form" onSubmit={event => { event.preventDefault(); if (module && !busy && !savingKey) void complete(true) }}>
-      <fieldset disabled={loading || busy || savingKey || uploading}>
+    <form ref={form} className="text-to-video-form" onSubmit={event => { event.preventDefault(); if (module && !busy) void complete(true) }}>
+      <fieldset disabled={loading || busy || uploading}>
         {uploadGroups.map((group, groupIndex) => <div key={groupIndex} className="generation-media-group">
           {group.label && <strong>{group.label}</strong>}
           {group.description && <small>{group.description}</small>}
@@ -194,7 +184,7 @@ export function TextToVideoDialog({ open, onOpenChange, mode, position, draftId,
           const Icon = field.kind === 'image' ? ImagePlus : field.kind === 'audio' ? Music : Video
           return <div key={`${field.name}-${field.index ?? ''}`} className="image-to-video-input">
             <span>{field.label}</span>
-            <MediaUpload accept={field.accept} kind={field.kind} assets={assets} selectedId={media?.id} label={`${media ? '更换' : '上传'}${field.label}`} disabled={loading || busy || savingKey || uploading} onFileSelected={file => void uploadMedia(file, field)}
+            <MediaUpload accept={field.accept} kind={field.kind} assets={assets} selectedId={media?.id} label={`${media ? '更换' : '上传'}${field.label}`} disabled={loading || busy || uploading} onFileSelected={file => void uploadMedia(file, field)}
               onAssetSelected={asset => { setError(''); updateMedia(field, asset.id) }}>
               {media && (field.kind === 'image' || media.thumbnailUrl) ? <img src={field.kind === 'image' ? media.url ?? media.thumbnailUrl : media.thumbnailUrl} alt={`${field.label}预览`} /> : <Icon size={28} />}
               <span>{uploading ? '正在保存素材…' : `${media ? '点击或拖拽更换' : '点击或拖拽上传'}${label}`}</span>
@@ -206,7 +196,7 @@ export function TextToVideoDialog({ open, onOpenChange, mode, position, draftId,
           </div>
         })}</div></div>)}
         <label>系统提示词<textarea aria-label="系统提示词" rows={2} value={String(values.system_prompt ?? '')} onChange={event => update('system_prompt', event.target.value)} /></label>
-        <PromptEditor value={String(values.prompt ?? '')} references={references} disabled={loading || busy || savingKey || uploading} onChange={value => update('prompt', value)} />
+        <PromptEditor value={String(values.prompt ?? '')} references={references} disabled={loading || busy || uploading} onChange={value => update('prompt', value)} />
         <label>提示词增强<select aria-label="提示词增强" value={enhancementEnabled ? 'on' : 'off'} onChange={event => {
           modelRequest.current++
           setLoadingModels(false)
@@ -234,18 +224,12 @@ export function TextToVideoDialog({ open, onOpenChange, mode, position, draftId,
         </div>
         <label>分辨率（百万像素 / MP）<input aria-label="分辨率（百万像素 / MP）" type="number" min={0.01} step="any" required value={String(values.megapixels ?? 0.4)} onChange={event => update('megapixels', event.target.value)} /><small>沿用原工作流的分辨率设置，例如 0.4 MP。</small></label>
         <SamplingOptions values={values} defaultSeed={field('seed')?.default} update={update} />
-        {enhancementEnabled && <><label>API Key<input aria-label="API Key" type="password" autoComplete="off" required value={String(values.prompt_api_key ?? '')} onBlur={() => { void saveKey().catch(error => setError(`Key 保存失败：${error.message}`)); void refreshModels() }} onChange={event => {
-          modelRequest.current++
-          setLoadingModels(false)
-          setModels([])
-          update('prompt_api_key', event.target.value)
-        }} /></label>
-        <div className="text-to-video-key"><small>Key 自动保存到当前 ComfyUI 用户的本机配置，下次打开自动填入。</small><button type="button" disabled={loadingModels || !values.prompt_api_key} onMouseDown={event => event.preventDefault()} onClick={() => void refreshModels()}><RefreshCw size={12} />{loadingModels ? '读取中…' : '刷新模型'}</button></div></>}
+        {enhancementEnabled && <div className="text-to-video-key"><small>{getMemberKey() ? '已自动绑定当前会员的 Plus 服务。' : '请先登录会员中心并开通 Plus。'}</small><button type="button" disabled={loadingModels || !getMemberKey()} onMouseDown={event => event.preventDefault()} onClick={() => void refreshModels()}><RefreshCw size={12} />{loadingModels ? '读取中…' : '刷新模型'}</button></div>}
       </fieldset>
       {error && <p role="alert" className="text-to-video-error">{error}</p>}
-      <div className="text-to-video-actions"><span role="status">{loading ? '正在读取工作流选项…' : uploading ? '正在保存素材…' : savingKey ? '正在保存 Key…' : busy ? '正在生成，关闭后可在轨道查看进度。' : 'MiniMax H3'}</span><div>
-        <button type="submit" disabled={loading || loadingModels || busy || savingKey || uploading || !module}><Sparkles size={15} />{busy ? '生成中…' : '生成'}</button>
-        <button type="button" disabled={loading || savingKey || uploading || !module} onClick={() => void complete()}><Check size={15} />完成</button>
+      <div className="text-to-video-actions"><span role="status">{loading ? '正在读取工作流选项…' : uploading ? '正在保存素材…' : busy ? '正在生成，关闭后可在轨道查看进度。' : 'MiniMax H3'}</span><div>
+        <button type="submit" disabled={loading || loadingModels || busy || uploading || !module}><Sparkles size={15} />{busy ? '生成中…' : '生成'}</button>
+        <button type="button" disabled={loading || uploading || !module} onClick={() => void complete()}><Check size={15} />完成</button>
       </div></div>
     </form>
   </DialogContent></Dialog>

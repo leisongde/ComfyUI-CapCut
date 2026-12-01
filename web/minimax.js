@@ -44,7 +44,6 @@ export const fields = [
     { name: "enhance_prompt", label: "提示词增强", type: "select", default: "off", options: [
         { value: "off", label: "直接使用提示词" }, { value: "on", label: "调用原工作流的提示词增强节点" },
     ] },
-    { name: "prompt_api_key", label: "提示词增强 API 密钥", type: "password", default: "" },
 ];
 
 const nodeInputs = new Map();
@@ -214,7 +213,7 @@ export function buildMinimaxPrompt(template, configuration, values) {
     }
     if (!textOnly && !frameMode && !videoEdit && values.final_audio?.length) prompt["12"].inputs.audio = ["6", 2];
     if (values.enhance_prompt === "on") {
-        if (!values.prompt_api_key?.trim()) throw new Error("请填写提示词增强 API 密钥，或选择直接使用提示词");
+        if (!values.prompt_api_key?.trim()) throw new Error("请先登录会员中心并绑定 Plus，或选择直接使用提示词");
         const enhance = prompt["73"].inputs;
         enhance["API 密钥"] = values.prompt_api_key;
         enhance["用户提示词"] = combinedPrompt;

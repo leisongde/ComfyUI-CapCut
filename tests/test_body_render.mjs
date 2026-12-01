@@ -149,15 +149,18 @@ test("missing body-render dependencies stop before queue submission", async () =
     assert.equal(queued, false);
 });
 
-test("the unified workflow retains the project and body render module", async () => {
+test("the unified workflow retains the existing modules and connects body rendering", async () => {
     const workflow = JSON.parse(await readFile(new URL("../examples/MiniMax_剪辑版.json", import.meta.url), "utf8"));
     const console = workflow.nodes.find(node => node.type === "CapCutMainConsole");
-    const module = workflow.nodes.find(node => node.type === "CapCutBodyRenderWorkflow");
+    const moduleTypes = ["CapCutMiniMaxH3Workflow", "CapCutMiniMaxH3CharacterSwapWorkflow", "CapCutBodyRenderWorkflow", "CapCutMotionTransferWorkflow", "CapCutRelayVSRWorkflow"];
     assert.ok(console);
-    assert.ok(module);
-    assert.match(console.properties.capcut_project_id, /^[a-f0-9]{32}$/);
-    const link = workflow.links.find(entry => entry[1] === module.id && entry[3] === console.id);
-    assert.ok(link);
-    assert.equal(console.inputs.find(input => input.name === "workflows.workflow_2").link, link[0]);
-    assert.equal(link[5], "CAPCUT_WORKFLOW");
+    assert.equal(console.properties.capcut_project_id, "ab22060659244492b69f7f968dbb9efe");
+    for (const type of moduleTypes) {
+        const module = workflow.nodes.find(node => node.type === type);
+        assert.ok(module);
+        const link = workflow.links.find(item => item[1] === module.id && item[3] === console.id && item[5] === "CAPCUT_WORKFLOW");
+        assert.ok(link);
+        assert.equal(console.inputs[link[4]].link, link[0]);
+        assert.ok(module.outputs[0].links.includes(link[0]));
+    }
 });

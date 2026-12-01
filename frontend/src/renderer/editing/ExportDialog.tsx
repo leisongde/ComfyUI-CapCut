@@ -18,7 +18,7 @@ import {
   type EditingExportResolution
 } from '../../shared/editing'
 
-export function ExportDialog() {
+export function ExportDialog({ disabled = false }: { disabled?: boolean } = {}) {
   const editor = useEditor()
   const [open, setOpen] = useState(false)
   const [format, setFormat] = useState<'mp4' | 'webm'>('mp4')
@@ -77,7 +77,7 @@ export function ExportDialog() {
           setError('')
           setOpen(true)
         }}
-        disabled={editor.timeline.getTotalDuration() === 0 || getDirectorGenerationPlaceholders(editor.timeline.getTracks()).length > 0}
+        disabled={disabled || editor.timeline.getTotalDuration() === 0 || getDirectorGenerationPlaceholders(editor.timeline.getTracks()).length > 0}
         title={getDirectorGenerationPlaceholders(editor.timeline.getTracks()).length ? '生成占位完成或移除后即可导出' : undefined}
       >
         <Download size={15} />

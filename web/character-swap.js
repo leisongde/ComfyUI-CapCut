@@ -8,7 +8,7 @@ export const fields = [
     { name: "character_image", label: "替换人物图片（必选）", type: "media", kind: "image", default: "" },
     { name: "subject_prompt", label: "原片中要替换的人（SAM3 定位描述，建议英文）", type: "textarea", default: "girl in pink dress" },
     { name: "prompt", label: "人物替换提示词", type: "textarea", default: "Replace only the woman in the foreground in <Video 1> with the character in <Picture 1>. Keep the replacement character's identity, outfit, and art style from <Picture 1>. Preserve the source video's camera, framing, background, lighting, objects, and all other people. Match the selected woman's position, scale, pose, and movement throughout the clip. Do not show the reference sheet or its background." },
-    ...minimaxFields.filter(field => ["system_prompt", "prompt_skill", "prompt_director", "prompt_intensity", "prompt_model", "enhance_prompt", "prompt_api_key"].includes(field.name)),
+    ...minimaxFields.filter(field => ["system_prompt", "prompt_skill", "prompt_director", "prompt_intensity", "prompt_model", "enhance_prompt"].includes(field.name)),
     { name: "start_time", label: "原视频起始位置（秒）", type: "number", default: 0, min: 0, step: 0.1 },
     { name: "duration", label: "处理时长（秒，24 fps）", type: "number", default: 5, step: 0.1 },
     { name: "aspect_ratio", label: "输出比例（原视频会缩放裁切）", type: "select", default: "9:16 (Portrait Widescreen)", options: [
@@ -56,7 +56,7 @@ export function buildCharacterSwapPrompt(template, configuration, values) {
     prompt["50"].inputs.text = values.subject_prompt;
     prompt["2"].inputs.value = values.prompt;
     if (values.enhance_prompt === "on") {
-        if (!values.prompt_api_key?.trim()) throw new Error("请填写提示词增强 API 密钥，或关闭 GPT 优化提示词");
+        if (!values.prompt_api_key?.trim()) throw new Error("请先登录会员中心并绑定 Plus，或关闭 GPT 优化提示词");
         const defaults = Object.fromEntries(fields.map(field => [field.name, field.default]));
         prompt.prompt_enhance = { class_type: "MiniMaxH3PromptSkill", inputs: {
             "API 密钥": values.prompt_api_key,

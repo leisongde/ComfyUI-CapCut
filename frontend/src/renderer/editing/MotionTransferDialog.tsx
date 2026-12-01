@@ -6,6 +6,7 @@ import { processMediaAssets } from '@/lib/media/processing'
 import { getMediaTypeFromFile } from '@/lib/media/media-utils'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { request } from './bridge'
+import { getMemberKey } from './member-key'
 import { MediaUpload } from './MediaUpload'
 import { SamplingOptions } from './SamplingOptions'
 import type { GenerationPosition } from './text-to-video'
@@ -35,7 +36,6 @@ export function MotionTransferDialog({ open, onOpenChange, position, draftId, in
   const assets = editor.media.getAssets()
   const form = useRef<HTMLFormElement>(null)
   const uploadRequest = useRef(0)
-  const keyWrites = useRef<Promise<unknown>>(Promise.resolve())
   const [module, setModule] = useState<Module | null>(null)
   const [values, setValues] = useState<Record<string, unknown>>({})
   const [loading, setLoading] = useState(false)
@@ -56,25 +56,19 @@ export function MotionTransferDialog({ open, onOpenChange, position, draftId, in
     setPreparing(false)
     setError(generationError ?? '')
     void Promise.all([request<Module[]>('capcut:workflows' as never),
-      keyWrites.current.catch(() => {}).then(() => request<{ key: string }>('capcut:motion-transfer-key:get' as never))
+      Promise.resolve(getMemberKey())
     ]).then(([modules, saved]) => {
       if (!active) return
       const connected = modules.find(item => item.nodeType === 'CapCutMotionTransferWorkflow')
       if (!connected) throw new Error('请在 ComfyUI 画布将“CapCut MiniMax H3 动作迁移”连接到主控台，再打开面板。')
       setModule(connected)
       setValues({ ...Object.fromEntries(connected.fields.map(field => [field.name, field.default])), ...initialValues,
-        task_type: 'MotionTransfer', enhance_prompt: 'off', prompt_api_key: saved.key })
+        task_type: 'MotionTransfer', enhance_prompt: 'off', prompt_api_key: saved })
     }).catch(error => { if (active) setError(error.message) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false; uploadRequest.current++ }
   }, [open, draftId])
 
   const update = (name: string, value: unknown) => setValues(previous => ({ ...previous, [name]: value }))
-  const saveKey = () => {
-    const key = String(values.prompt_api_key ?? '').trim()
-    const write = keyWrites.current.catch(() => {}).then(() => request('capcut:motion-transfer-key:set' as never, { key }))
-    keyWrites.current = write
-    return write
-  }
   const updateImage = (slot: number, id: string) => setValues(previous => {
     const ids = imageIdsBySlot(previous)
     ids[slot] = id
@@ -114,7 +108,8 @@ export function MotionTransferDialog({ open, onOpenChange, position, draftId, in
     setPreparing(true)
     setError('')
     try {
-      await saveKey()
+      const key = getMemberKey()
+      if (!key) { setError('请先登录会员中心并绑定 Plus'); return }
       if (current !== uploadRequest.current) return
       let audio_mode = 'source'
       if (generate && video) {
@@ -123,7 +118,6 @@ export function MotionTransferDialog({ open, onOpenChange, position, draftId, in
         finally { input.dispose() }
       }
       if (current !== uploadRequest.current) return
-      const key = String(values.prompt_api_key ?? '').trim()
       const parameters = { ...values, task_type: 'MotionTransfer', enhance_prompt: key ? 'on' : 'off',
         prompt_api_key: key, prompt: '', audio_mode }
       if (generate) onGenerate(module.id, parameters)
@@ -160,11 +154,7 @@ export function MotionTransferDialog({ open, onOpenChange, position, draftId, in
           </div>
         })}</div>
         <small>按需要上传角色图；空位保留对应关系。提示词自动生成。</small>
-        <label>API Key<input aria-label="API Key" type="password" autoComplete="off" value={String(values.prompt_api_key ?? '')}
-          onChange={event => update('prompt_api_key', event.target.value)}
-          onBlur={() => { void saveKey().catch(() => setError('Key 保存失败，请重新保存')) }} />
-          <small>填写后使用原工作流自动看图并编排提示词；留空使用角色模板。Key 单独保存在本机。</small>
-        </label>
+        <div className="text-to-video-key"><small>{getMemberKey() ? '已自动绑定当前会员的 Plus 服务。' : '请先登录会员中心并开通 Plus。'}</small></div>
         <div className="text-to-video-grid">
           <label>时长（秒）<input aria-label="时长（秒）" type="number" step="any" required value={String(values.duration ?? 5)} onChange={event => update('duration', event.target.value)} /></label>
           <label>视频比例<select aria-label="视频比例" value={String(values.aspect_ratio ?? '')} onChange={event => update('aspect_ratio', event.target.value)}>{(module?.fields.find(field => field.name === 'aspect_ratio')?.options ?? []).map(option => <option key={option} value={option}>{option}</option>)}</select></label>

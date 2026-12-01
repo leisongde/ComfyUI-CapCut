@@ -16,6 +16,7 @@ from server import PromptServer
 from . import ai_video
 from .api import load_project, media_directory, number, project_path, root, same_origin, save_json
 from .captions import CaptionService
+from .membership import perform_member_operation
 from .tracking import MAX_FRAME_BYTES, TrackingService
 
 
@@ -192,22 +193,8 @@ def media_record(directory, project_id, item_id):
 
 async def perform_operation(request, operation, payload, uploaded):
     directory = studio_root(request)
-    if operation in {"capcut:minimax-key:get", "capcut:motion-transfer-key:get"}:
-        filename = "motion-transfer-key.json" if operation == "capcut:motion-transfer-key:get" else "minimax-key.json"
-        settings = await asyncio.to_thread(read_json, directory / filename, {})
-        return {"key": settings.get("prompt_api_key", "")}
-    if operation in {"capcut:minimax-key:set", "capcut:motion-transfer-key:set"}:
-        key = payload["key"]
-        if not isinstance(key, str):
-            raise ValueError("API Key 需要是文本")
-        key = key.strip()
-        filename = "motion-transfer-key.json" if operation == "capcut:motion-transfer-key:set" else "minimax-key.json"
-        path = directory / filename
-        if key:
-            await asyncio.to_thread(save_json, path, {"prompt_api_key": key})
-        else:
-            await asyncio.to_thread(path.unlink, missing_ok=True)
-        return {"saved": bool(key)}
+    if operation.startswith("capcut:member:"):
+        return await perform_member_operation(directory, operation.removeprefix("capcut:member:"), payload)
     if operation == "capcut:concat-ai-shots":
         return await asyncio.to_thread(ai_video.concatenate_shots, payload["files"])
     if operation == "capcut:shot-guide-file":

@@ -60,3 +60,4 @@ Desktop.ini
 
 # Keep editor_dist/, frontend/public/models/, and vendor/ in the repository:
 # they contain the browser editor, required runtime assets, and licensed sources.
+member-session.json

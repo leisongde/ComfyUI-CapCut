@@ -8,6 +8,7 @@ import { processMediaAssets } from '@/lib/media/processing'
 import { toast } from 'sonner'
 import { ALL_FORMATS, BlobSource, Input } from 'mediabunny'
 import { request, type WorkflowProgress } from './bridge'
+import { getMemberKey } from './member-key'
 import { nativeStorageState } from './adapters/storage'
 import { createDirectorSceneAt, findDirectorScene, findDirectorShot, getDirectorPlanning, setDirectorPlanning, updateDirectorShot } from './director-planning'
 import { createDirectorGenerationPlan, fillDirectorGenerationPlaceholder, getDirectorGenerationPlaceholders, reserveDirectorGenerationPlaceholders, updateDirectorGenerationPlaceholders } from './director-generation-placeholders'
@@ -40,10 +41,9 @@ function savedShotRequest(editor: EditorCore, shotId: string, modules: Generatio
     character_images: shot.refs.map(ref => ref.assetId), character_slots: shot.refs.map((ref, index) => ref.index ?? index) }
   if (mode !== 'BodyRender' && mode !== 'MotionTransfer' && mode !== 'RelayVSR') {
     if (!shot.prompt.trim()) throw new Error('请填写提示词')
-    if (values.enhance_prompt === 'on') {
-      if (!key.trim()) throw new Error('请先在参数面板保存 API Key')
-    }
+    if (values.enhance_prompt === 'on' && !key.trim()) throw new Error('请先登录会员中心并绑定 Plus')
   }
+  if (mode === 'MotionTransfer' && values.enhance_prompt === 'on' && !motionKey.trim()) throw new Error('请先登录会员中心并绑定 Plus')
   if (mode === 'CharacterSwap' && !String(values.subject_prompt ?? '').trim()) throw new Error('请描述原视频中需要被替换的人物')
   const mediaFields = module.fields.filter(field => field.type === 'media' && (mode === 'CharacterSwap' || mode === 'BodyRender' || mode === 'MotionTransfer' || mode === 'RelayVSR'
     || (mode === 'I2VA' && field.name === 'first_frame') || (mode === 'FL2VA' && ['first_frame', 'last_frame'].includes(field.name))
@@ -101,10 +101,15 @@ export async function generateAIShots(editor: EditorCore, shotIds?: string[], on
   let combinedPlans: Array<ReturnType<typeof createDirectorGenerationPlan>> = []
   let merged = 0
   try {
-    const needsMotionKey = candidates.some(shot => findDirectorScene(getDirectorPlanning(editor.project.getActive())!, shot.id)?.settings.task_type === 'MotionTransfer')
-    const [modules, saved, motionSaved] = await Promise.all([request<GenerationModule[]>('capcut:workflows' as never),
-      request<{ key: string }>('capcut:minimax-key:get' as never),
-      needsMotionKey ? request<{ key: string }>('capcut:motion-transfer-key:get' as never) : Promise.resolve({ key: '' })])
+    const key = getMemberKey()
+    const needsMemberKey = candidates.some(shot => {
+      const scene = findDirectorScene(getDirectorPlanning(editor.project.getActive())!, shot.id)
+      return scene?.settings.task_type !== 'BodyRender' && scene?.settings.task_type !== 'RelayVSR' && scene?.settings.enhance_prompt !== 'off'
+    })
+    if (needsMemberKey && !key) throw new Error('请先登录会员中心并绑定 Plus')
+    const modules = await request<GenerationModule[]>('capcut:workflows' as never)
+    const saved = { key }
+    const motionSaved = { key }
     if (editor.project.getActiveOrNull()?.metadata.id !== projectId) throw new Error('工程已切换，生成队列已停止')
     const ready: Array<{ shot: EditingDirectorShot; moduleId: string; values: Record<string, unknown> }> = []
     const skipped: string[] = []
@@ -338,6 +343,9 @@ async function runTextToVideo(editor: EditorCore, shotId: string, moduleId: stri
   const scene = planning && findDirectorScene(planning, shotId)
   const shot = planning && findDirectorShot(planning, shotId)
   if (!planning || !scene || !shot) throw new Error('AI 片段已移除')
+  const taskMode = String(scene.settings.task_type ?? '')
+  const requiresPromptKey = taskMode !== 'BodyRender' && taskMode !== 'RelayVSR' && scene.settings.enhance_prompt !== 'off'
+  if (requiresPromptKey && !getMemberKey()) throw new Error('请先登录会员中心并绑定 Plus')
   if (shot.generationStatus === 'queued' || shot.generationStatus === 'running') throw new Error('这个片段正在生成')
   const firstLastFrames = shot.taskType === 'fl2v'
   const characterSwap = scene.settings.task_type === 'CharacterSwap'
@@ -381,7 +389,7 @@ async function runTextToVideo(editor: EditorCore, shotId: string, moduleId: stri
     delete workflowValues.continuity_frames
     let seed = fixedSeed == null ? undefined : Number(fixedSeed)
     if (!bodyRender && seed_mode === 'random') seed = Math.floor(Math.random() * 100_000_000)
-    const generationValues = relayVSR ? {
+    const generationValues: Record<string, unknown> = relayVSR ? {
       task_type: 'RelayVSR', source_video: values.source_video, scale: values.scale, detail: values.detail
     } : bodyRender ? {
       task_type: 'BodyRender', source_video: values.source_video, subject_prompt: values.subject_prompt,
@@ -392,12 +400,22 @@ async function runTextToVideo(editor: EditorCore, shotId: string, moduleId: stri
       character_slots: values.character_slots, duration: shot.duration, start_time: 0,
       aspect_ratio: values.aspect_ratio, megapixels: values.megapixels, longest_side: values.longest_side ?? 736,
       selflift_enabled: values.selflift_enabled, refine_enabled: values.refine_enabled, refine_megapixels: values.refine_megapixels,
-      seed, prompt: '', enhance_prompt: String(values.prompt_api_key ?? '').trim() ? 'on' : 'off',
-      prompt_api_key: String(values.prompt_api_key ?? '').trim(), prompt_model: values.prompt_model,
+      seed, prompt: '', enhance_prompt: values.enhance_prompt === 'on' && getMemberKey() ? 'on' : 'off',
+      prompt_api_key: values.enhance_prompt === 'on' ? getMemberKey() : '', prompt_model: values.prompt_model,
       audio_mode: values.audio_mode === 'mute' ? 'mute' : 'source'
     } : characterSwap ? { ...workflowValues, seed, duration: shot.duration, start_time: 0, task_type: 'CharacterSwap' } : { ...workflowValues, seed, duration: shot.duration, task_type: referenceEdit ? 'V2VARef' : videoEdit ? 'V2VA' : referenceToVideo ? 'Ref2VA' : firstLastFrames ? 'FL2VA' : imageToVideo ? 'I2VA' : 'T2VA', enhance_prompt: values.enhance_prompt === 'off' ? 'off' : 'on', audio_mode: 'native',
       first_frame: imageToVideo ? values.first_frame : '', last_frame: firstLastFrames ? values.last_frame : '',
       ref_images: referenceToVideo || referenceEdit ? values.ref_images ?? [] : [], ref_videos: videoEdit ? (values.ref_videos as string[]).slice(0, 1) : referenceToVideo ? values.ref_videos ?? [] : [], ref_audios: referenceToVideo || referenceEdit ? values.ref_audios ?? [] : [], drive_audio: '', final_audio: '' }
+    if (!bodyRender && !relayVSR) {
+      if (characterSwap) {
+        if (values.enhance_prompt === 'on') generationValues.prompt_api_key = getMemberKey()
+        else delete generationValues.prompt_api_key
+      } else if (values.enhance_prompt === 'off') {
+        generationValues.prompt_api_key = ''
+      } else {
+        generationValues.prompt_api_key = getMemberKey()
+      }
+    }
     const submittedValues = guideFile ? { ...generationValues, continuity_video: guideFile, continuity_frames: getAIShotGuideFrames(shot) } : generationValues
     const files = await request<ShotFile[]>('capcut:run-workflow' as never,
       { id: moduleId, values: submittedValues, settings: project.settings, projectId }, [], 24 * 60 * 60 * 1000, progress)
