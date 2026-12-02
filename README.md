@@ -1,6 +1,6 @@
 # ComfyUI-CapCut · 主控台预览版
 
-GitHub 发布版：**V0.1.6**。
+GitHub 发布版：**V0.1.7**。
 
 在 ComfyUI 画布添加 **CapCut → CapCut 主控台**，点击 **打开剪辑工作台**。首次安装后重启 ComfyUI，并刷新浏览器页面。
 
