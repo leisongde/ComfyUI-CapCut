@@ -319,6 +319,38 @@ export async function waitForVideo(promptId, onProgress, outputNodeId = "12") {
     return videos.map(({ filename, subfolder, type }) => ({ filename, subfolder, type }));
 }
 
+const protectedPromptNodes = new Map([
+    ["MiniMaxH3PromptSkill", ["CapCutMiniMaxPrompt", "API 密钥"]],
+    ["ChatGPTImagePromptReverseGW", ["CapCutImagePrompt", "api_key"]],
+    ["ChatGPTPromptOptimizerGW", ["CapCutPromptOptimizer", "api_key"]],
+]);
+
+export async function queueWorkflowPrompt(output, workflow) {
+    const entries = Object.entries(output).filter(([, node]) => protectedPromptNodes.has(node.class_type));
+    if (entries.length) {
+        const targets = entries.map(([, node]) => node.class_type);
+        const first = entries[0][1];
+        const key = first.inputs[protectedPromptNodes.get(first.class_type)[1]];
+        const response = await api.fetchApi("/capcut/prompt/session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ api_key: key, targets }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !Array.isArray(result.tokens) || result.tokens.length !== entries.length
+            || result.tokens.some(token => typeof token !== "string" || !token)) {
+            throw new Error(result.error || "无法准备提示词增强会话，请重启 ComfyUI 并刷新页面后重试");
+        }
+        output = { ...output };
+        for (const [index, [id, node]] of entries.entries()) {
+            const [adapter, keyInput] = protectedPromptNodes.get(node.class_type);
+            const { [keyInput]: omittedKey, ...inputs } = node.inputs;
+            output[id] = { ...node, class_type: adapter, inputs: { ...inputs, session_token: result.tokens[index] } };
+        }
+    }
+    return api.queuePrompt(0, { output, workflow });
+}
+
 export async function optimizeTelaPrompt(node, onProgress) {
     const inputs = node.inputs;
     const beats = inputs["用户提示词"].split("||").filter(part => part.trim()).length;
@@ -329,7 +361,7 @@ export async function optimizeTelaPrompt(node, onProgress) {
         optimize: node,
         preview: { class_type: "PreviewAny", inputs: { source: ["optimize", 0] } },
     };
-    const { prompt_id } = await api.queuePrompt(0, { output, workflow: { nodes: [] } });
+    const { prompt_id } = await queueWorkflowPrompt(output, { nodes: [] });
     onProgress?.({ status: "queued", stage: "等待 GPT 优化提示词" });
     const preview = await waitForOutput(prompt_id, onProgress, "preview", "GPT 正在优化提示词");
     const text = preview?.text?.[0];
@@ -359,6 +391,7 @@ export async function loadModels(key) {
 
 registerCapCutWorkflow("CapCutMiniMaxH3Workflow", {
     label: "MiniMax H3 生视频",
+    protectedPromptKeys: true,
     fields,
     getFields,
     usesMedia: values => values.task_type !== "T2VA",
@@ -421,7 +454,7 @@ registerCapCutWorkflow("CapCutMiniMaxH3Workflow", {
             api.addEventListener("execution_cached", cached);
         }
         try {
-            const result = await api.queuePrompt(0, { output, workflow: node.graph.serialize() });
+            const result = await queueWorkflowPrompt(output, node.graph.serialize());
             promptId = result.prompt_id;
             onProgress?.({ status: "queued", stage: "等待 ComfyUI 执行" });
             const videos = await waitForVideo(promptId, onProgress);

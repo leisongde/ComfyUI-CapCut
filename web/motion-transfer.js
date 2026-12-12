@@ -1,6 +1,6 @@
 import { api } from "../../scripts/api.js";
 import { registerCapCutWorkflow } from "./editor.js";
-import { getWorkflowNodeInputs, waitForVideo, samplingFields, applySamplingOptions, samplingPercent, fixedSeed } from "./minimax.js";
+import { getWorkflowNodeInputs, waitForVideo, samplingFields, applySamplingOptions, samplingPercent, fixedSeed, queueWorkflowPrompt } from "./minimax.js";
 
 export const fields = [
     { name: "backend", label: "生成引擎", type: "select", default: "comfyui", options: [
@@ -142,6 +142,7 @@ export function buildMotionTransferPrompt(template, configuration, values) {
 
 registerCapCutWorkflow("CapCutMotionTransferWorkflow", {
     label: "MiniMax H3 动作迁移",
+    protectedPromptKeys: true,
     fields,
     async getFields() {
         const inputs = await getWorkflowNodeInputs("ChatGPTImagePromptReverseGW");
@@ -180,7 +181,7 @@ registerCapCutWorkflow("CapCutMotionTransferWorkflow", {
             api.addEventListener("progress", progress);
         }
         try {
-            const result = await api.queuePrompt(0, { output, workflow: node.graph.serialize() });
+            const result = await queueWorkflowPrompt(output, node.graph.serialize());
             promptId = result.prompt_id;
             onProgress?.({ status: "queued", stage: "等待 ComfyUI 执行动作迁移" });
             const videos = await waitForVideo(promptId, onProgress, "346");

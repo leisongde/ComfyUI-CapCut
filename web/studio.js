@@ -9,7 +9,7 @@ async function responseJson(response) {
     return response.json();
 }
 
-async function registerPromptSessionKey(key) {
+async function registerLegacyPromptSessionKey(key) {
     const response = await api.fetchApi("/minimax-prompt/session-key", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -114,7 +114,9 @@ export async function openStudio(node, providers) {
                 const key = sessionStorage.getItem("capcut.member.plus-key")?.trim();
                 if (!key) throw new Error("请先登录会员中心并绑定 Plus");
                 const values = { ...payload.values };
-                if (values.enhance_prompt === "on") values.prompt_api_key = await registerPromptSessionKey(key);
+                if (values.enhance_prompt === "on") {
+                    values.prompt_api_key = connection.provider.protectedPromptKeys ? key : await registerLegacyPromptSessionKey(key);
+                }
                 else delete values.prompt_api_key;
                 payload.values = values;
             }

@@ -1,6 +1,6 @@
 # ComfyUI-CapCut · 主控台预览版
 
-GitHub 发布版：**V0.1.9**。
+GitHub 发布版：**V0.2.0**。
 
 在 ComfyUI 画布添加 **CapCut → CapCut 主控台**，点击 **打开剪辑工作台**。首次安装后重启 ComfyUI，并刷新浏览器页面。
 
@@ -73,7 +73,7 @@ Python 依赖列在根目录 `requirements.txt`。便携版在 `ComfyUI_windows_
 
 剪辑台中的 H3 视频生成、人物替换和动作迁移需要绑定 Plus Key。使用默认会员服务时，可在 [api.lumuyi.online](https://api.lumuyi.online/) 登录并按服务页面购买或开通 Plus。接口地址可通过 `CAPCUT_SUB2API_BASE_URL` 修改。
 
-提示词增强需要支持 `/minimax-prompt/session-key` 的 ComfyUI-MiniMax-prompt。启用 GPT 看图与编排的流程还需要支持会话凭据的 ComfyUI_ChatGpt_GW。如果已安装的配套插件缺少会话支持，请在生成前关闭提示词增强或 GPT 看图与编排。
+提示词增强需要安装 ComfyUI-MiniMax-prompt，动作迁移的 GPT 看图与编排需要安装 ComfyUI_ChatGpt_GW。CapCut 会为这些流程生成临时会话凭据，会员 Key 不会写入工作流或 ComfyUI 队列。更新后请重启 ComfyUI 并刷新浏览器。
 
 ## Tela H3 本地后端
 

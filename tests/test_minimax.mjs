@@ -416,7 +416,11 @@ test("the studio bridge works over LAN and optimizes Tela prompts only when enab
             paths.push(path);
             const reply = value => ({ ok: true, json: async () => value });
             if (path === "/capcut/studio/open") return reply({ id: "project", name: "Test" });
-            if (path === "/minimax-prompt/session-key") return reply({ token: "test-token" });
+            if (path === "/capcut/prompt/session") {
+                assert.equal(options.method, "POST");
+                assert.deepEqual(JSON.parse(options.body), { api_key: "test-member-key", targets: ["MiniMaxH3PromptSkill"] });
+                return reply({ tokens: ["test-token"] });
+            }
             if (path === "/history/text-job") {
                 optimized = true;
                 return reply({ "text-job": { status: { completed: true }, outputs: { preview: { text: [previewText] } } } });
@@ -468,10 +472,15 @@ test("the studio bridge works over LAN and optimizes Tela prompts only when enab
     await runTela("off");
     assert.equal(response.error, undefined);
     assert.equal(optimizationGraph, undefined);
+    assert.equal(paths.includes("/capcut/prompt/session"), false);
     await runTela("on");
     assert.equal(response.error, undefined);
     assert.deepEqual(Object.keys(optimizationGraph), ["optimize", "preview"]);
-    assert.equal(optimizationGraph.optimize.class_type, "MiniMaxH3PromptSkill");
+    assert.equal(optimizationGraph.optimize.class_type, "CapCutMiniMaxPrompt");
+    assert.equal(optimizationGraph.optimize.inputs.session_token, "test-token");
+    assert.equal(optimizationGraph.optimize.inputs["API 密钥"], undefined);
+    assert.ok(!JSON.stringify(optimizationGraph).includes("test-member-key"));
+    assert.equal(paths.includes("/minimax-prompt/session-key"), false);
     assert.equal(optimizationGraph.optimize.inputs["用户提示词"], "不要背景音乐,雨声。 || 脚步声。");
     assert.match(optimizationGraph.optimize.inputs["额外要求"], /不要背景音乐[\s\S]*2 个分段/);
     assert.match(optimizationGraph.optimize.inputs["补充上下文"], /30 秒/);

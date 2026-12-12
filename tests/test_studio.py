@@ -63,6 +63,53 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((directory / "minimax-key.json").exists())
         self.assertFalse((directory / "motion-transfer-key.json").exists())
 
+    async def test_prompt_sessions_work_with_unmodified_dependency_nodes_without_recording_the_key(self):
+        run_prompt_node = studio.prompt_sessions.run_prompt_node
+
+        key = "test-member-key"
+        targets = ["MiniMaxH3PromptSkill", "ChatGPTImagePromptReverseGW", "ChatGPTPromptOptimizerGW"]
+        payload = {"api_key": key, "targets": targets}
+        endpoint = "/capcut/prompt/session"
+        response = await self.client.post(endpoint, json=payload, headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(response.status, 403)
+        response = await self.client.post(endpoint, json={**payload, "targets": ["OtherNode"]})
+        self.assertEqual(response.status, 400)
+        response = await self.client.post(endpoint, json=payload)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertNotIn(key, await response.text())
+        tokens = (await response.json())["tokens"]
+        self.assertEqual(len(set(tokens)), 3)
+
+        calls = []
+
+        class MiniMaxPrompt:
+            def generate_prompt(self, **inputs):
+                calls.append(inputs)
+                return ("enhanced",)
+
+        class ReverseImage:
+            def reverse_prompt(self, **inputs):
+                calls.append(inputs)
+                return ("caption",)
+
+        class OptimizeText:
+            def optimize_prompt(self, **inputs):
+                raise RuntimeError(f"upstream rejected {inputs['api_key']}")
+
+        registry = types.SimpleNamespace(NODE_CLASS_MAPPINGS=dict(zip(targets, (MiniMaxPrompt, ReverseImage, OptimizeText))))
+        with patch.dict(sys.modules, {"nodes": registry}):
+            with self.assertRaisesRegex(ValueError, "会话已失效"):
+                run_prompt_node(targets[1], tokens[0], {})
+            self.assertEqual(run_prompt_node(targets[0], tokens[0], {"用户提示词": "rain"}), "enhanced")
+            with self.assertRaisesRegex(ValueError, "会话已失效"):
+                run_prompt_node(targets[0], tokens[0], {})
+            self.assertEqual(run_prompt_node(targets[1], tokens[1], {"image": "image-input"}), "caption")
+            with self.assertRaisesRegex(ValueError, "upstream rejected") as error:
+                run_prompt_node(targets[2], tokens[2], {})
+            self.assertNotIn(key, str(error.exception))
+        self.assertEqual(calls, [{"用户提示词": "rain", "API 密钥": key}, {"image": "image-input", "api_key": key}])
+
     async def test_delete_project_removes_documents_and_index_but_keeps_media_and_exports(self):
         other = await self.op("projects:create", {"name": "保留的工程"})
         await self.op("media:save", {"projectId": self.id, "metadata": {"id": "clip", "type": "video", "name": "sample.mp4"}}, b"video")

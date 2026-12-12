@@ -1,6 +1,6 @@
 import { api } from "../../scripts/api.js";
 import { registerCapCutWorkflow } from "./editor.js";
-import { fields as minimaxFields, getFields, loadModels, waitForVideo, samplingFields, applySamplingOptions, samplingPercent, fixedSeed, optimizeTelaPrompt } from "./minimax.js";
+import { fields as minimaxFields, getFields, loadModels, waitForVideo, samplingFields, applySamplingOptions, samplingPercent, fixedSeed, optimizeTelaPrompt, queueWorkflowPrompt } from "./minimax.js";
 
 export const fields = [
     ...samplingFields,
@@ -92,6 +92,7 @@ export function buildCharacterSwapPrompt(template, configuration, values) {
 
 registerCapCutWorkflow("CapCutMiniMaxH3CharacterSwapWorkflow", {
     label: "MiniMax H3 人物替换",
+    protectedPromptKeys: true,
     fields,
     getFields: () => getFields(fields),
     loadModels,
@@ -126,7 +127,7 @@ registerCapCutWorkflow("CapCutMiniMaxH3CharacterSwapWorkflow", {
             api.addEventListener("progress", progress);
         }
         try {
-            const result = await api.queuePrompt(0, { output, workflow: node.graph.serialize() });
+            const result = await queueWorkflowPrompt(output, node.graph.serialize());
             promptId = result.prompt_id;
             onProgress?.({ status: "queued", stage: "等待 ComfyUI 执行人物替换" });
             const videos = await waitForVideo(promptId, onProgress, "42");

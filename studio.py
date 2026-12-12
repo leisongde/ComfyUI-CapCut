@@ -17,6 +17,7 @@ from . import ai_video
 from .api import load_project, media_directory, number, project_path, root, same_origin, save_json
 from .captions import CaptionService
 from .membership import perform_member_operation
+from . import prompt_session as prompt_sessions
 from .tracking import MAX_FRAME_BYTES, TrackingService
 
 
@@ -319,6 +320,23 @@ async def perform_operation(request, operation, payload, uploaded):
 
 def register_studio_routes():
     routes = PromptServer.instance.routes
+
+    @routes.post("/capcut/prompt/session")
+    async def prompt_session(request):
+        same_origin(request)
+        root(request)
+        headers = {"Cache-Control": "no-store"}
+        try:
+            payload = await request.json()
+            if not isinstance(payload, dict):
+                raise ValueError("提示词增强请求无效")
+        except ValueError:
+            return web.json_response({"error": "提示词增强请求无效"}, status=400, headers=headers)
+        try:
+            tokens = prompt_sessions.register_prompt_session(payload.get("api_key"), payload.get("targets"))
+        except ValueError as error:
+            return web.json_response({"error": str(error)}, status=400, headers=headers)
+        return web.json_response({"tokens": tokens}, headers=headers)
 
     @routes.get("/capcut/editor/{path:.*}")
     async def read_editor(request):
