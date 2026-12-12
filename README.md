@@ -3,6 +3,21 @@
 GitHub 发布版：**V0.2.0**。
 
 在 ComfyUI 画布添加 **CapCut → CapCut 主控台**，点击 **打开剪辑工作台**。首次安装后重启 ComfyUI，并刷新浏览器页面。
+需要下载tela H3后端依赖放入ComfyUI-CapCut目录里
+
+链接：https://pan.quark.cn/s/af5532f29505
+
+提取码：bACH
+
+
+
+telaH3模型下载后直接放入模型文件夹根目录
+
+链接：https://pan.quark.cn/s/3a60ba91433a
+
+提取码：pyZm
+
+
 
 ## 使用许可与集成授权
 
