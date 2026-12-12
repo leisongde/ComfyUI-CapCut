@@ -1,3 +1,14 @@
+<p align="center">
+  <img src="images/主界面.png" alt="剪辑工作台首页" width="900">
+</p>
+
+<p align="center">
+  <img src="images/文生视频.png" alt="剪辑工作台参数功能" width="900">
+</p>
+
+<p align="center">
+  <img src="images/主控台.png" alt="剪辑主控台" width="900">
+</p>
 # ComfyUI-CapCut · 主控台预览版
 
 GitHub 发布版：**V0.2.0**。
