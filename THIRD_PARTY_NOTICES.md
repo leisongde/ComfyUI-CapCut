@@ -56,3 +56,9 @@ SOFTWARE.
 运行时下载的模型、字体、音乐、贴纸等素材，以及 ComfyUI、自定义节点、Python 与 npm 依赖，均按对应权利人的许可证或服务条款处理。根目录许可和本项目作者出具的授权不包含作者无权授予的第三方权利。
 
 许可范围或集成授权咨询：<geleisongde@gmail.com>。
+
+## Tela H3 runtime
+
+The Tela H3 adapter is integrated into the ComfyUI-CapCut application, while the Tela runtime is a separate third-party licensed work. The current runtime release is `0.5.19`. The integration package notice is preserved in [`tela/LICENSE`](tela/LICENSE), the Tela runtime license is preserved in [`tela/TELA-BINARY-LICENSE.txt`](tela/TELA-BINARY-LICENSE.txt), and the bundled third-party notices are preserved in [`tela/THIRD_PARTY_NOTICES.txt`](tela/THIRD_PARTY_NOTICES.txt).
+
+The repository does not include the Tela Windows executable, DLLs, CUDA runtime libraries, tokenizer assets, or model weights. Those files are obtained separately and remain subject to the Tela, NVIDIA, Qwen, FFmpeg, model, and other applicable licenses. The repository's root license does not relicense those components.

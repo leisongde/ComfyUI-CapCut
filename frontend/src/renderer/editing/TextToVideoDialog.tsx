@@ -11,6 +11,8 @@ import { SamplingOptions } from './SamplingOptions'
 import { PromptEditor, type PromptReference } from './PromptEditor'
 import type { GenerationMode, GenerationPosition } from './text-to-video'
 import { AI_SHOT_GUIDE_FRAMES } from './ai-shot-output'
+import { getH3DurationLimit } from '../../shared/director-planning'
+import { TELA_H3_DEFAULTS, TelaH3Options } from './TelaH3Options'
 
 type Field = { name: string; label: string; default: unknown; options?: Array<string | { value: string; label: string }> }
 type Module = { id: string; nodeType: string; fields: Field[] }
@@ -82,7 +84,7 @@ export function TextToVideoDialog({ open, onOpenChange, mode, position, draftId,
     setLoadingModels(false)
     setUploading(false)
     setModels([])
-    setValues({ enhance_prompt: 'on', ...initialValues, ...(guideFrames !== undefined ? { continuity_frames: guideFrames } : {}), task_type: mode })
+    setValues({ ...TELA_H3_DEFAULTS, enhance_prompt: 'on', ...initialValues, ...(guideFrames !== undefined ? { continuity_frames: guideFrames } : {}), task_type: mode })
     setModule(null)
     setLoading(true)
     setError(generationError ?? '')
@@ -91,7 +93,7 @@ export function TextToVideoDialog({ open, onOpenChange, mode, position, draftId,
       const connected = modules.find(item => item.nodeType === 'CapCutMiniMaxH3Workflow')
       setModule(connected ?? null)
       if (!connected) throw new Error('请在 ComfyUI 画布将“CapCut MiniMax H3 生视频”连接到主控台，再打开面板。')
-      setValues({ ...Object.fromEntries(connected.fields.map(field => [field.name, field.default])), ...(videoEdit ? { prompt: '' } : {}), system_prompt: '不要背景音乐', enhance_prompt: 'on', ...initialValues, ...(guideFrames !== undefined ? { continuity_frames: guideFrames } : {}), task_type: mode, prompt_api_key: saved })
+      setValues({ ...Object.fromEntries(connected.fields.map(field => [field.name, field.default])), ...TELA_H3_DEFAULTS, ...(videoEdit ? { prompt: '' } : {}), system_prompt: '不要背景音乐', enhance_prompt: 'on', ...initialValues, ...(guideFrames !== undefined ? { continuity_frames: guideFrames } : {}), task_type: mode, prompt_api_key: saved })
     }).catch(error => { if (active) setError(error.message) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false; uploadRequest.current++; modelRequest.current++ }
   }, [open, draftId, mode, guideFrames])
@@ -195,6 +197,8 @@ export function TextToVideoDialog({ open, onOpenChange, mode, position, draftId,
             <small>{!media && mediaId(field) ? '原素材已从素材库移除，请重新上传。' : field.description}</small>
           </div>
         })}</div></div>)}
+        <label>生成引擎<select aria-label="生成引擎" value={String(values.backend ?? 'comfyui')} onChange={event => update('backend', event.target.value)}><option value="comfyui">ComfyUI</option><option value="tela">tela H3</option></select></label>
+        <TelaH3Options values={values} update={update} role={mode === 'Ref2VA' || mode === 'V2VA' || mode === 'V2VARef' ? 'ref2va' : 'fl2va'} />
         <label>系统提示词<textarea aria-label="系统提示词" rows={2} value={String(values.system_prompt ?? '')} onChange={event => update('system_prompt', event.target.value)} /></label>
         <PromptEditor value={String(values.prompt ?? '')} references={references} disabled={loading || busy || uploading} onChange={value => update('prompt', value)} />
         <label>提示词增强<select aria-label="提示词增强" value={enhancementEnabled ? 'on' : 'off'} onChange={event => {
@@ -216,7 +220,7 @@ export function TextToVideoDialog({ open, onOpenChange, mode, position, draftId,
         </label>})}</div>}
         <label>提示词模式<input aria-label="提示词模式" value={`${mode} · ${title}`} readOnly /></label>
         <div className="text-to-video-grid">
-          <label>时长（秒）<input aria-label="时长（秒）" type="number" min={4} max={15} step="any" required value={String(values.duration ?? 15)} onChange={event => update('duration', event.target.value)} /><small>4–15 秒</small></label>
+          <label>时长（秒）<input aria-label="时长（秒）" type="number" min={4} max={getH3DurationLimit(values)} step="any" required value={String(values.duration ?? 15)} onChange={event => update('duration', event.target.value)} /><small>4–{getH3DurationLimit(values)} 秒</small></label>
           <label>画面比例<select aria-label="画面比例" value={String(values.aspect_ratio ?? '')} onChange={event => update('aspect_ratio', event.target.value)}>{field('aspect_ratio')?.options?.map(option => <option key={String(option)} value={String(option)}>{String(option)}</option>)}</select></label>
           {guideFrames !== undefined && <label>向上读取帧数<select aria-label="向上读取帧数" value={String(values.continuity_frames ?? guideFrames)} onChange={event => update('continuity_frames', Number(event.target.value))}>
             {AI_SHOT_GUIDE_FRAMES.map(frames => <option key={frames} value={frames}>{frames} 帧</option>)}

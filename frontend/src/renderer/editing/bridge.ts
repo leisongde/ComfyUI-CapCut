@@ -5,7 +5,25 @@ import type { EditingBridgeMessage, EditingOperation } from '../../shared/editin
 const params = new URLSearchParams(window.location.hash.slice(1))
 export const projectId = params.get('project') ?? ''
 const session = params.get('session') ?? ''
-export type WorkflowProgress = { status: 'queued' | 'running'; percent?: number; stage: string }
+export type WorkflowProgress = {
+  status: 'queued' | 'running'
+  percent?: number
+  stage: string
+  telaLog?: { text: string; pass: 1 | 2 }
+}
+type ActiveTelaLog = WorkflowProgress & { telaLog: NonNullable<WorkflowProgress['telaLog']> }
+const activeTelaLogs = new Map<string, ActiveTelaLog>()
+const telaLogListeners = new Set<() => void>()
+export const telaLogStore = {
+  subscribe(listener: () => void) {
+    telaLogListeners.add(listener)
+    return () => { telaLogListeners.delete(listener) }
+  },
+  getSnapshot: () => activeTelaLogs.values().next().value ?? null
+}
+function clearTelaLog(id: string): void {
+  if (activeTelaLogs.delete(id)) telaLogListeners.forEach(listener => listener())
+}
 const pending = new Map<
   string,
   { resolve(value: any): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>; onProgress?: (value: WorkflowProgress) => void }
@@ -32,6 +50,7 @@ export function request<T>(
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id)
+      clearTelaLog(id)
       reject(new Error('剪辑操作超时，请检查保存状态后重试'))
     }, timeoutMs)
     pending.set(id, { resolve, reject, timer, onProgress })
@@ -52,12 +71,20 @@ window.addEventListener('message', async (event) => {
   )
     return
   if (message.type === 'progress' && message.id) {
-    pending.get(message.id)?.onProgress?.(message.payload)
+    const callback = pending.get(message.id)
+    if (!callback) return
+    const progress: WorkflowProgress = message.payload
+    if (progress.status === 'running' && progress.telaLog) {
+      activeTelaLogs.set(message.id, { ...progress, telaLog: progress.telaLog })
+      telaLogListeners.forEach(listener => listener())
+    }
+    callback.onProgress?.(progress)
   } else if (message.type === 'response' && message.id) {
     const callback = pending.get(message.id)
     if (!callback) return
     clearTimeout(callback.timer)
     pending.delete(message.id)
+    clearTelaLog(message.id)
     if (message.error) callback.reject(new Error(message.error))
     else callback.resolve(message.result)
   } else if (message.type === 'theme') {

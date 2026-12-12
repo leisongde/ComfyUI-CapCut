@@ -1,12 +1,13 @@
 import math
 import re
-import shutil
 import subprocess
 import uuid
 from pathlib import Path
 
 import av
 import folder_paths
+
+from .api import bundled_tool
 
 
 VIDEO_SUFFIXES = {'.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v'}
@@ -36,14 +37,7 @@ def video_path(file, allowed=('output', 'temp')):
 
 
 def ffmpeg_binary():
-    executable = shutil.which('ffmpeg')
-    if executable:
-        return executable
-    try:
-        from imageio_ffmpeg import get_ffmpeg_exe
-        return get_ffmpeg_exe()
-    except (ImportError, RuntimeError) as error:
-        raise ValueError('未找到 FFmpeg，请将其添加到 PATH 后重启 ComfyUI') from error
+    return str(bundled_tool('ffmpeg'))
 
 
 def run_ffmpeg(args, timeout):

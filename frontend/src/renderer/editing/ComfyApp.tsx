@@ -25,6 +25,7 @@ import { AudioView } from './AudioView'
 import { ExportDialog } from './ExportDialog'
 import { MemberCenter } from './MemberCenter'
 import { AITracksPanel } from './AITracksPanel'
+import { TelaGenerationLog } from './TelaGenerationLog'
 import { translate } from './adapters/i18n'
 import { nativeStorageState, flushMedia } from './adapters/storage'
 import { initializeDownloadedFonts } from './font-runtime'
@@ -62,7 +63,7 @@ export default function App() {
   }, [])
   if (error) return <div className="desktop-message"><h2>工程打开失败</h2><p>{error}</p><button onClick={() => send({ type: 'exit' })}>返回 ComfyUI</button></div>
   if (!loaded) return <div className="desktop-message">正在打开剪辑工程…</div>
-  return <TooltipProvider>{memberLoggedIn === true && <Runtime />}<Shell memberLoggedIn={memberLoggedIn} onAuthChange={setMemberLoggedIn} /><Toaster richColors position="bottom-right" /></TooltipProvider>
+  return <TooltipProvider>{memberLoggedIn === true && <Runtime />}<Shell memberLoggedIn={memberLoggedIn} onAuthChange={setMemberLoggedIn} /><TelaGenerationLog /><Toaster richColors position="bottom-right" /></TooltipProvider>
 }
 function Runtime() {
   useEditorActions(); useKeybindingsListener()

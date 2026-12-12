@@ -2,6 +2,7 @@ import { generateUUID } from '@/utils/id'
 import type { EditorCore } from '@/core'
 import type { EditingDirectorPlanningState, EditingDirectorShot } from '../../shared/editing'
 import { getAIShotExportGroups, getAIShotGuideFrames, getAIShotPredecessors, getAITrackOutputMode, supportsAIShotGuide } from './ai-shot-output'
+import { asDirectorDuration } from '../../shared/director-planning'
 import { getDirectorTrackCount, removeEmptyDirectorTrack } from '../../shared/editing-director-tracks'
 import { buildVideoElement } from '@/lib/timeline/element-utils'
 import { processMediaAssets } from '@/lib/media/processing'
@@ -103,8 +104,9 @@ export async function generateAIShots(editor: EditorCore, shotIds?: string[], on
   try {
     const key = getMemberKey()
     const needsMemberKey = candidates.some(shot => {
-      const scene = findDirectorScene(getDirectorPlanning(editor.project.getActive())!, shot.id)
-      return scene?.settings.task_type !== 'BodyRender' && scene?.settings.task_type !== 'RelayVSR' && scene?.settings.enhance_prompt !== 'off'
+      const taskType = findDirectorScene(getDirectorPlanning(editor.project.getActive())!, shot.id)?.settings.task_type
+      const settings = findDirectorScene(getDirectorPlanning(editor.project.getActive())!, shot.id)?.settings
+      return taskType !== 'BodyRender' && taskType !== 'RelayVSR' && settings?.enhance_prompt === 'on'
     })
     if (needsMemberKey && !key) throw new Error('请先登录会员中心并绑定 Plus')
     const modules = await request<GenerationModule[]>('capcut:workflows' as never)
@@ -241,10 +243,10 @@ export function recoverTextToVideoGenerations(editor: EditorCore) {
   }
 }
 
-export function textToVideoPlacement(startTime: number, duration: number, delta: number, side: 'move' | 'left' | 'right', mode?: GenerationMode) {
+export function textToVideoPlacement(startTime: number, duration: number, delta: number, side: 'move' | 'left' | 'right', mode?: GenerationMode, maxDuration = 15) {
   if (side === 'move') return { startTime: Math.max(0, Math.round((startTime + delta) * 100) / 100), duration }
   const end = startTime + duration
-  const limit = mode === 'MotionTransfer' ? Infinity : 15
+  const limit = mode === 'MotionTransfer' ? Infinity : maxDuration
   const maximum = side === 'left' ? Math.min(limit, end) : limit
   const next = Math.min(maximum, Math.max(mode === 'MotionTransfer' ? 1 / 24 : 4, Math.round((duration + (side === 'left' ? -delta : delta)) * 100) / 100))
   return { startTime: side === 'left' ? Math.max(0, end - next) : startTime, duration: next }
@@ -265,7 +267,7 @@ export function saveTextToVideoDraft(planning: EditingDirectorPlanningState, pos
   const motionTransfer = values.task_type === 'MotionTransfer'
   const relayVSR = values.task_type === 'RelayVSR'
   const usesSourceDuration = motionTransfer || relayVSR
-  const duration = usesSourceDuration ? Number(values.duration) : Math.min(15, Math.max(4, Number(values.duration)))
+  const duration = usesSourceDuration ? Number(values.duration) : asDirectorDuration(values.duration, values)
   if (usesSourceDuration && (!Number.isFinite(duration) || duration <= 0)) throw new Error('生成时长需要大于 0 秒')
   const referenceEdit = values.task_type === 'V2VARef'
   const characterSwap = values.task_type === 'CharacterSwap'
@@ -344,8 +346,7 @@ async function runTextToVideo(editor: EditorCore, shotId: string, moduleId: stri
   const shot = planning && findDirectorShot(planning, shotId)
   if (!planning || !scene || !shot) throw new Error('AI 片段已移除')
   const taskMode = String(scene.settings.task_type ?? '')
-  const requiresPromptKey = taskMode !== 'BodyRender' && taskMode !== 'RelayVSR' && scene.settings.enhance_prompt !== 'off'
-  if (requiresPromptKey && !getMemberKey()) throw new Error('请先登录会员中心并绑定 Plus')
+  if (taskMode !== 'BodyRender' && taskMode !== 'RelayVSR' && values.enhance_prompt === 'on' && !getMemberKey()) throw new Error('请先登录会员中心并绑定 Plus')
   if (shot.generationStatus === 'queued' || shot.generationStatus === 'running') throw new Error('这个片段正在生成')
   const firstLastFrames = shot.taskType === 'fl2v'
   const characterSwap = scene.settings.task_type === 'CharacterSwap'
@@ -396,26 +397,19 @@ async function runTextToVideo(editor: EditorCore, shotId: string, moduleId: stri
       output_mode: 'colored', start_time: 0, duration: 0, frame_rate: values.frame_rate ?? 24,
       longest_side: values.longest_side ?? 736, audio_mode: 'source'
     } : motionTransfer ? {
+      ...(values.backend === 'tela' ? Object.fromEntries(Object.entries(workflowValues).filter(([name]) => name.startsWith('tela_'))) : {}),
+      backend: values.backend ?? 'comfyui',
       task_type: 'MotionTransfer', source_video: values.source_video, character_images: values.character_images,
       character_slots: values.character_slots, duration: shot.duration, start_time: 0,
       aspect_ratio: values.aspect_ratio, megapixels: values.megapixels, longest_side: values.longest_side ?? 736,
       selflift_enabled: values.selflift_enabled, refine_enabled: values.refine_enabled, refine_megapixels: values.refine_megapixels,
-      seed, prompt: '', enhance_prompt: values.enhance_prompt === 'on' && getMemberKey() ? 'on' : 'off',
+      seed, prompt: '', enhance_prompt: values.enhance_prompt === 'on' ? 'on' : 'off',
       prompt_api_key: values.enhance_prompt === 'on' ? getMemberKey() : '', prompt_model: values.prompt_model,
       audio_mode: values.audio_mode === 'mute' ? 'mute' : 'source'
     } : characterSwap ? { ...workflowValues, seed, duration: shot.duration, start_time: 0, task_type: 'CharacterSwap' } : { ...workflowValues, seed, duration: shot.duration, task_type: referenceEdit ? 'V2VARef' : videoEdit ? 'V2VA' : referenceToVideo ? 'Ref2VA' : firstLastFrames ? 'FL2VA' : imageToVideo ? 'I2VA' : 'T2VA', enhance_prompt: values.enhance_prompt === 'off' ? 'off' : 'on', audio_mode: 'native',
       first_frame: imageToVideo ? values.first_frame : '', last_frame: firstLastFrames ? values.last_frame : '',
       ref_images: referenceToVideo || referenceEdit ? values.ref_images ?? [] : [], ref_videos: videoEdit ? (values.ref_videos as string[]).slice(0, 1) : referenceToVideo ? values.ref_videos ?? [] : [], ref_audios: referenceToVideo || referenceEdit ? values.ref_audios ?? [] : [], drive_audio: '', final_audio: '' }
-    if (!bodyRender && !relayVSR) {
-      if (characterSwap) {
-        if (values.enhance_prompt === 'on') generationValues.prompt_api_key = getMemberKey()
-        else delete generationValues.prompt_api_key
-      } else if (values.enhance_prompt === 'off') {
-        generationValues.prompt_api_key = ''
-      } else {
-        generationValues.prompt_api_key = getMemberKey()
-      }
-    }
+    if (!bodyRender && !relayVSR && values.enhance_prompt === 'on') generationValues.prompt_api_key = getMemberKey()
     const submittedValues = guideFile ? { ...generationValues, continuity_video: guideFile, continuity_frames: getAIShotGuideFrames(shot) } : generationValues
     const files = await request<ShotFile[]>('capcut:run-workflow' as never,
       { id: moduleId, values: submittedValues, settings: project.settings, projectId }, [], 24 * 60 * 60 * 1000, progress)

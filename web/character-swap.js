@@ -1,6 +1,6 @@
 import { api } from "../../scripts/api.js";
 import { registerCapCutWorkflow } from "./editor.js";
-import { fields as minimaxFields, getFields, loadModels, waitForVideo, samplingFields, applySamplingOptions, samplingPercent, fixedSeed } from "./minimax.js";
+import { fields as minimaxFields, getFields, loadModels, waitForVideo, samplingFields, applySamplingOptions, samplingPercent, fixedSeed, optimizeTelaPrompt } from "./minimax.js";
 
 export const fields = [
     ...samplingFields,
@@ -8,7 +8,7 @@ export const fields = [
     { name: "character_image", label: "替换人物图片（必选）", type: "media", kind: "image", default: "" },
     { name: "subject_prompt", label: "原片中要替换的人（SAM3 定位描述，建议英文）", type: "textarea", default: "girl in pink dress" },
     { name: "prompt", label: "人物替换提示词", type: "textarea", default: "Replace only the woman in the foreground in <Video 1> with the character in <Picture 1>. Keep the replacement character's identity, outfit, and art style from <Picture 1>. Preserve the source video's camera, framing, background, lighting, objects, and all other people. Match the selected woman's position, scale, pose, and movement throughout the clip. Do not show the reference sheet or its background." },
-    ...minimaxFields.filter(field => ["system_prompt", "prompt_skill", "prompt_director", "prompt_intensity", "prompt_model", "enhance_prompt"].includes(field.name)),
+    ...minimaxFields.filter(field => ["backend", "system_prompt", "prompt_skill", "prompt_director", "prompt_intensity", "prompt_model", "enhance_prompt"].includes(field.name)),
     { name: "start_time", label: "原视频起始位置（秒）", type: "number", default: 0, min: 0, step: 0.1 },
     { name: "duration", label: "处理时长（秒，24 fps）", type: "number", default: 5, step: 0.1 },
     { name: "aspect_ratio", label: "输出比例（原视频会缩放裁切）", type: "select", default: "9:16 (Portrait Widescreen)", options: [
@@ -23,6 +23,22 @@ export const fields = [
         { value: "mute", label: "静音（无音轨视频请选择此项）" },
     ] },
 ];
+
+function characterSwapEnhancement(values) {
+    if (!values.prompt_api_key?.trim()) throw new Error("请先登录会员中心并绑定 Plus，或关闭 GPT 优化提示词");
+    const defaults = Object.fromEntries(fields.map(field => [field.name, field.default]));
+    return { class_type: "MiniMaxH3PromptSkill", inputs: {
+        "API 密钥": values.prompt_api_key,
+        "官方 Skill": values.prompt_skill ?? defaults.prompt_skill,
+        "导演": values.prompt_director ?? defaults.prompt_director,
+        "动作强度": values.prompt_intensity ?? defaults.prompt_intensity,
+        "模型": values.prompt_model ?? defaults.prompt_model,
+        "H3 模式": "Ref2VA",
+        "用户提示词": [values.system_prompt, values.prompt].filter(value => value?.trim()).join(","),
+        "补充上下文": `${Number(values.duration)} 秒，24 fps，${values.aspect_ratio}。人物替换：<Video 1> 是原视频，<Picture 1> 是替换人物图片。原视频中要替换的人物特征：${values.subject_prompt}。`,
+        "额外要求": "只优化人物替换指令，保留 <Video 1> 和 <Picture 1> 引用。仅替换指定人物，保持原视频的镜头、构图、背景、光照、其他人物以及被替换人物的位置、大小、姿态和动作。使用参考图片的人物身份、服装和画风，不展示参考图背景。不要扩写新剧情或添加镜头、动作。",
+    } };
+}
 
 export function buildCharacterSwapPrompt(template, configuration, values) {
     const filePath = (file, label) => {
@@ -56,19 +72,7 @@ export function buildCharacterSwapPrompt(template, configuration, values) {
     prompt["50"].inputs.text = values.subject_prompt;
     prompt["2"].inputs.value = values.prompt;
     if (values.enhance_prompt === "on") {
-        if (!values.prompt_api_key?.trim()) throw new Error("请先登录会员中心并绑定 Plus，或关闭 GPT 优化提示词");
-        const defaults = Object.fromEntries(fields.map(field => [field.name, field.default]));
-        prompt.prompt_enhance = { class_type: "MiniMaxH3PromptSkill", inputs: {
-            "API 密钥": values.prompt_api_key,
-            "官方 Skill": values.prompt_skill ?? defaults.prompt_skill,
-            "导演": values.prompt_director ?? defaults.prompt_director,
-            "动作强度": values.prompt_intensity ?? defaults.prompt_intensity,
-            "模型": values.prompt_model ?? defaults.prompt_model,
-            "H3 模式": "Ref2VA",
-            "用户提示词": [values.system_prompt, values.prompt].filter(value => value?.trim()).join(","),
-            "补充上下文": `${duration} 秒，24 fps，${values.aspect_ratio}。人物替换：<Video 1> 是原视频，<Picture 1> 是替换人物图片。原视频中要替换的人物特征：${values.subject_prompt}。`,
-            "额外要求": "只优化人物替换指令，保留 <Video 1> 和 <Picture 1> 引用。仅替换指定人物，保持原视频的镜头、构图、背景、光照、其他人物以及被替换人物的位置、大小、姿态和动作。使用参考图片的人物身份、服装和画风，不展示参考图背景。不要扩写新剧情或添加镜头、动作。",
-        } };
+        prompt.prompt_enhance = characterSwapEnhancement(values);
         prompt["2"].inputs.value = ["prompt_enhance", 0];
     }
     prompt["17"].inputs.value = duration;
@@ -91,6 +95,7 @@ registerCapCutWorkflow("CapCutMiniMaxH3CharacterSwapWorkflow", {
     fields,
     getFields: () => getFields(fields),
     loadModels,
+    enhanceTelaPrompt: (values, onProgress) => optimizeTelaPrompt(characterSwapEnhancement(values), onProgress),
     async run({ node, values, onProgress, getConsolePrompt }) {
         const response = await fetch(new URL("./workflows/character_swap.json", import.meta.url));
         if (!response.ok) throw new Error("无法读取内置人物替换工作流，请刷新页面后重试");

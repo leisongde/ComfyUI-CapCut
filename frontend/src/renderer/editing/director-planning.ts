@@ -8,6 +8,7 @@ import type {
   EditingDirectorTaskType
 } from '../../shared/editing'
 import {
+  asDirectorDuration as asDuration,
   getDirectorPlanningPreviewAssetId,
   getDirectorShotPreviewAssetId
 } from '../../shared/director-planning'
@@ -47,11 +48,6 @@ export function getDirectorLibrarySummaries(project: TProject): EditingDirectorL
     importedAt: item.importedAt,
     previewAssetId: getDirectorPlanningPreviewAssetId(item.planning)
   }))
-}
-
-const asDuration = (value: unknown, fallback = 5) => {
-  const number = Number(value)
-  return Number.isFinite(number) ? Math.min(15, Math.max(4, number)) : fallback
 }
 
 export function getDirectorPlanning(project: TProject): EditingDirectorPlanningState | null {
@@ -579,7 +575,7 @@ export function appendDirectorShot(
   )
   const startTime = Math.max(
     0,
-    ...scene.shots.map((shot) => shot.startTime + Math.min(15, Math.max(4, shot.duration)))
+    ...scene.shots.map((shot) => shot.startTime + asDuration(shot.duration, scene.settings))
   )
   const trackIndex = Math.max(0, Math.floor(lastShot.trackIndex ?? 0))
   const shot = createLocalDirectorShot({
@@ -635,7 +631,7 @@ export function reflowDirectorPlanning(
     scenes: planning.scenes.map((scene) => ({
       ...scene,
       shots: scene.shots.map((shot) => {
-        const duration = asDuration(shot.duration)
+        const duration = asDuration(shot.duration, scene.settings)
         const next = {
           ...shot,
           duration,
@@ -684,7 +680,7 @@ export function mergeDirectorPlanning(
       id: sceneId,
       ...(sourceLibraryItemId ? { sourceLibraryItemId } : {}),
       shots: scene.shots.map((shot) => {
-        const duration = asDuration(shot.duration)
+        const duration = asDuration(shot.duration, scene.settings)
         const startTime = cursor
         cursor += duration
         return {
@@ -694,7 +690,7 @@ export function mergeDirectorPlanning(
           sceneTitle: scene.title,
           startTime,
           duration,
-          targetDuration: asDuration(shot.targetDuration ?? shot.duration),
+          targetDuration: asDuration(shot.targetDuration ?? shot.duration, scene.settings),
           trackIndex: 0
         }
       })
@@ -730,7 +726,7 @@ export function updateDirectorShot(
               ...shot,
               ...updates,
               duration: scene.settings.task_type === 'MotionTransfer' || scene.settings.task_type === 'RelayVSR'
-                ? Number(updates.duration ?? shot.duration) : asDuration(updates.duration ?? shot.duration),
+                ? Number(updates.duration ?? shot.duration) : asDuration(updates.duration ?? shot.duration, scene.settings),
               trackIndex: Number.isFinite(Number(updates.trackIndex))
                 ? Math.max(0, Math.floor(Number(updates.trackIndex)))
                 : Math.max(0, Math.floor(Number(shot.trackIndex ?? 0)))

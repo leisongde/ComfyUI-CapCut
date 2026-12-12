@@ -8,6 +8,9 @@ export const samplingFields = [
 ];
 
 export const fields = [
+    { name: "backend", label: "生成引擎", type: "select", default: "comfyui", options: [
+        { value: "comfyui", label: "ComfyUI" }, { value: "tela", label: "tela H3" },
+    ] },
     ...samplingFields,
     { name: "system_prompt", label: "系统提示词", type: "textarea", default: "" },
     { name: "prompt", label: "提示词", type: "textarea", default: "一个女人，走在乌镇的石板路上，穿着旗袍，打着油纸伞。不要背景音乐。" },
@@ -150,6 +153,33 @@ export function fixedSeed(value, fallback) {
     return seed === -1 ? fallback : seed;
 }
 
+function minimaxPromptText(values) {
+    const text = [values.system_prompt, values.prompt].filter(value => value?.trim()).join(",");
+    const videoEdit = ["V2VA", "V2VARef"].includes(values.task_type);
+    return videoEdit && !/<Video\s+1\s*>/i.test(text) ? `<Video 1> ${text}` : text;
+}
+
+function configureMinimaxEnhancement(node, values, combinedPrompt, duration) {
+    if (!values.prompt_api_key?.trim()) throw new Error("请先登录会员中心并绑定 Plus，或选择直接使用提示词");
+    const textOnly = values.task_type === "T2VA";
+    const imageOnly = values.task_type === "I2VA";
+    const firstLastFrames = values.task_type === "FL2VA";
+    const referenceEdit = values.task_type === "V2VARef";
+    const videoEdit = values.task_type === "V2VA" || referenceEdit;
+    const enhance = node.inputs;
+    enhance["API 密钥"] = values.prompt_api_key;
+    enhance["用户提示词"] = combinedPrompt;
+    enhance["官方 Skill"] = values.prompt_skill ?? enhance["官方 Skill"];
+    enhance["导演"] = values.prompt_director ?? enhance["导演"];
+    enhance["动作强度"] = values.prompt_intensity ?? enhance["动作强度"];
+    enhance["模型"] = values.prompt_model ?? enhance["模型"];
+    enhance["H3 模式"] = videoEdit || ["auto", "Hybrid"].includes(values.task_type) ? "Ref2VA" : values.task_type;
+    enhance["补充上下文"] = `${duration} 秒，24 fps，${values.aspect_ratio}。${textOnly ? "纯文生视频，没有图片、视频或音频参考素材。" : imageOnly ? "使用一张首帧图片生成视频，没有尾帧或其他参考素材。" : firstLastFrames ? "使用首帧和尾帧图片生成视频，分别对应起始和结束画面，没有其他参考素材。" : referenceEdit ? "视频+参考修改：<Video 1> 是需要修改的原始视频；参考图片使用 <Picture 1> 等编号，参考音频使用 <Audio 1> 等编号。根据用户提示词和参考素材修改原始视频。" : videoEdit ? "视频编辑：仅上传一个待编辑视频，标记为 <Video 1>。根据用户提示词编辑源视频，没有参考图片或独立音频。" : "参考图片、视频、音频按选择顺序编号。"}`;
+    if (values.system_prompt?.trim()) {
+        enhance["额外要求"] = [enhance["额外要求"], `保留以下贯穿整段视频的全局约束，优化后的提示词必须明确表达这些要求：${values.system_prompt.trim()}`].filter(Boolean).join("\n");
+    }
+}
+
 export function buildMinimaxPrompt(template, configuration, values) {
     const prompt = structuredClone(template);
     const conditioning = prompt["6"].inputs;
@@ -168,8 +198,7 @@ export function buildMinimaxPrompt(template, configuration, values) {
     noise.noise_seed = fixedSeed(values.seed, noise.noise_seed);
     const referenceEdit = values.task_type === "V2VARef";
     const videoEdit = values.task_type === "V2VA" || referenceEdit;
-    let combinedPrompt = [values.system_prompt, values.prompt].filter(value => value?.trim()).join(",");
-    if (videoEdit && !/<Video\s+1\s*>/i.test(combinedPrompt)) combinedPrompt = `<Video 1> ${combinedPrompt}`;
+    const combinedPrompt = minimaxPromptText(values);
     conditioning.prompt = combinedPrompt;
     conditioning.task_type = videoEdit ? "Ref2VA" : values.task_type;
     const textOnly = values.task_type === "T2VA";
@@ -213,16 +242,7 @@ export function buildMinimaxPrompt(template, configuration, values) {
     }
     if (!textOnly && !frameMode && !videoEdit && values.final_audio?.length) prompt["12"].inputs.audio = ["6", 2];
     if (values.enhance_prompt === "on") {
-        if (!values.prompt_api_key?.trim()) throw new Error("请先登录会员中心并绑定 Plus，或选择直接使用提示词");
-        const enhance = prompt["73"].inputs;
-        enhance["API 密钥"] = values.prompt_api_key;
-        enhance["用户提示词"] = combinedPrompt;
-        enhance["官方 Skill"] = values.prompt_skill ?? enhance["官方 Skill"];
-        enhance["导演"] = values.prompt_director ?? enhance["导演"];
-        enhance["动作强度"] = values.prompt_intensity ?? enhance["动作强度"];
-        enhance["模型"] = values.prompt_model ?? enhance["模型"];
-        enhance["H3 模式"] = videoEdit || ["auto", "Hybrid"].includes(values.task_type) ? "Ref2VA" : values.task_type;
-        enhance["补充上下文"] = `${duration} 秒，24 fps，${values.aspect_ratio}。${textOnly ? "纯文生视频，没有图片、视频或音频参考素材。" : imageOnly ? "使用一张首帧图片生成视频，没有尾帧或其他参考素材。" : firstLastFrames ? "使用首帧和尾帧图片生成视频，分别对应起始和结束画面，没有其他参考素材。" : referenceEdit ? "视频+参考修改：<Video 1> 是需要修改的原始视频；参考图片使用 <Picture 1> 等编号，参考音频使用 <Audio 1> 等编号。根据用户提示词和参考素材修改原始视频。" : videoEdit ? "视频编辑：仅上传一个待编辑视频，标记为 <Video 1>。根据用户提示词编辑源视频，没有参考图片或独立音频。" : "参考图片、视频、音频按选择顺序编号。"}`;
+        configureMinimaxEnhancement(prompt["73"], values, combinedPrompt, duration);
         conditioning.prompt = ["73", 0];
     } else delete prompt["73"];
     if (values.continuity_video) applyShotGuide(prompt, values, duration);
@@ -266,7 +286,7 @@ async function jsonRequest(path) {
     return response.json();
 }
 
-export async function waitForVideo(promptId, onProgress, outputNodeId = "12") {
+async function waitForOutput(promptId, onProgress, outputNodeId, stage = "工作流执行中") {
     const historyPath = `/history/${encodeURIComponent(promptId)}`;
     let started = false;
     for (;;) {
@@ -275,7 +295,7 @@ export async function waitForVideo(promptId, onProgress, outputNodeId = "12") {
             const queue = await jsonRequest("/queue");
             if (!started && queue.queue_running.some(item => item[1] === promptId)) {
                 started = true;
-                onProgress?.({ status: "running", stage: "工作流执行中" });
+                onProgress?.({ status: "running", stage });
             }
             const queued = [...queue.queue_running, ...queue.queue_pending].some(item => item[1] === promptId);
             if (!queued) {
@@ -286,15 +306,44 @@ export async function waitForVideo(promptId, onProgress, outputNodeId = "12") {
         if (entry) {
             const failure = entry.status?.messages?.find(item => ["execution_error", "execution_interrupted"].includes(item[0]));
             if (failure || entry.status?.status_str === "error") throw new Error(failure?.[1]?.exception_message ?? "生成任务失败或已中断，请查看 ComfyUI 队列");
-            if (entry.status?.completed) {
-                const output = entry.outputs?.[outputNodeId];
-                const videos = [...(output?.gifs ?? []), ...(output?.images ?? [])].filter(file => /\.(mp4|webm|mov|mkv)$/i.test(file.filename));
-                if (!videos.length) throw new Error("任务已完成，但没有保存的视频结果");
-                return videos.map(({ filename, subfolder, type }) => ({ filename, subfolder, type }));
-            }
+            if (entry.status?.completed) return entry.outputs?.[outputNodeId];
         }
         await new Promise(resolve => setTimeout(resolve, 1500));
     }
+}
+
+export async function waitForVideo(promptId, onProgress, outputNodeId = "12") {
+    const output = await waitForOutput(promptId, onProgress, outputNodeId);
+    const videos = [...(output?.gifs ?? []), ...(output?.images ?? [])].filter(file => /\.(mp4|webm|mov|mkv)$/i.test(file.filename));
+    if (!videos.length) throw new Error("任务已完成，但没有保存的视频结果");
+    return videos.map(({ filename, subfolder, type }) => ({ filename, subfolder, type }));
+}
+
+export async function optimizeTelaPrompt(node, onProgress) {
+    const inputs = node.inputs;
+    const beats = inputs["用户提示词"].split("||").filter(part => part.trim()).length;
+    if (beats > 1) {
+        inputs["额外要求"] = [inputs["额外要求"], `保留原有的 ${beats} 个分段和顺序。分别优化每段，用 || 分隔，且只用 || 作分隔符。输出每段提示词，不要在分段外添加解释。`].filter(Boolean).join("\n");
+    }
+    const output = {
+        optimize: node,
+        preview: { class_type: "PreviewAny", inputs: { source: ["optimize", 0] } },
+    };
+    const { prompt_id } = await api.queuePrompt(0, { output, workflow: { nodes: [] } });
+    onProgress?.({ status: "queued", stage: "等待 GPT 优化提示词" });
+    const preview = await waitForOutput(prompt_id, onProgress, "preview", "GPT 正在优化提示词");
+    const text = preview?.text?.[0];
+    if (typeof text !== "string" || !text.trim()) throw new Error("GPT 没有返回提示词，请重试");
+    if (beats > 1 && text.split("||").filter(part => part.trim()).length !== beats) {
+        throw new Error(`GPT 优化后未保留原来的 ${beats} 个分段，请重试，或关闭提示词增强后生成`);
+    }
+    return text.trim();
+}
+
+async function loadMinimaxWorkflow() {
+    const response = await fetch(new URL("./workflows/minimax_h3.json", import.meta.url));
+    if (!response.ok) throw new Error("无法读取内置 MiniMax 工作流，请刷新页面后重试");
+    return response.json();
 }
 
 export async function loadModels(key) {
@@ -314,11 +363,14 @@ registerCapCutWorkflow("CapCutMiniMaxH3Workflow", {
     getFields,
     usesMedia: values => values.task_type !== "T2VA",
     loadModels,
+    async enhanceTelaPrompt(values, onProgress) {
+        const { "73": node } = await loadMinimaxWorkflow();
+        configureMinimaxEnhancement(node, values, minimaxPromptText(values), Number(values.duration));
+        return optimizeTelaPrompt(node, onProgress);
+    },
     async run({ node, values, onProgress, getConsolePrompt }) {
-        const response = await fetch(new URL("./workflows/minimax_h3.json", import.meta.url));
-        if (!response.ok) throw new Error("无法读取内置 MiniMax 工作流，请刷新页面后重试");
         const configuration = Object.fromEntries(node.widgets.map(widget => [widget.name, widget.value]));
-        const output = buildMinimaxPrompt(await response.json(), configuration, values);
+        const output = buildMinimaxPrompt(await loadMinimaxWorkflow(), configuration, values);
         await applySamplingOptions(output, values, getConsolePrompt, "10", {
             latent: ["6", 1], positive: ["6", 0], model: ["78", 0], video_vae: ["4", 0], sigmas: ["7", 2],
             seed: output["9"].inputs.noise_seed, shift_video: output["7"].inputs.shift_video, shift_audio: output["7"].inputs.shift_audio,

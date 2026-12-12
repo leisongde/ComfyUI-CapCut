@@ -8,6 +8,7 @@ import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem } 
 import { formatRulerLabel, getRulerConfig, shouldShowLabel } from '@/lib/timeline/ruler-utils'
 import type { EditingDirectorPlanningState, EditingDirectorShot } from '../../shared/editing'
 import { AI_SHOT_GUIDE_FRAMES, getAIShotGuideFrames, getAIShotPredecessors, getAITrackOutputMode } from './ai-shot-output'
+import { getH3DurationLimit } from '../../shared/director-planning'
 import { getDirectorTrackCount, removeEmptyDirectorTrack } from '../../shared/editing-director-tracks'
 import { findDirectorScene, findDirectorShot, getDirectorPlanning, removeDirectorShot, setDirectorPlanning, updateDirectorShot } from './director-planning'
 import { TextToVideoDialog } from './TextToVideoDialog'
@@ -104,7 +105,7 @@ export function AITracksPanel() {
       if (!shot) return
       setEditingShotId(shot.id)
       const referenceEdit = scene?.settings.task_type === 'V2VARef'
-      setGenerationMode(detail.mode ?? (relayVSR ? 'RelayVSR' : motionTransfer ? 'MotionTransfer' : bodyRender ? 'BodyRender' : characterSwap ? 'CharacterSwap' : shot.taskType === 'v2v' ? referenceEdit ? 'V2VARef' : 'V2VA' : shot.taskType === 'fl2v' ? 'FL2VA' : shot.taskType === 'r2v' ? 'Ref2VA' : 'T2VA'))
+      setGenerationMode(detail.mode ?? (relayVSR ? 'RelayVSR' : motionTransfer ? 'MotionTransfer' : bodyRender ? 'BodyRender' : characterSwap ? 'CharacterSwap' : shot.taskType === 'v2v' ? referenceEdit ? 'V2VARef' : 'V2VA' : shot.taskType === 'fl2v' ? 'FL2VA' : shot.taskType === 'i2v' ? 'I2VA' : shot.taskType === 'r2v' ? 'Ref2VA' : 'T2VA'))
       setGenerationPosition({ trackIndex: shot.trackIndex ?? 0, startTime: shot.startTime })
       setSelected(shot.trackIndex ?? 0)
       setGenerationOpen(true)
@@ -210,8 +211,10 @@ export function AITracksPanel() {
       if (row) trackIndex = Number(row.dataset.aiTrackIndex)
       else if (rows.length) trackIndex = event.clientY < rows[0].getBoundingClientRect().top ? -1 : trackCount
     }
-    const motionTransfer = planning?.scenes.find(scene => scene.id === state.shot.sceneId)?.settings.task_type === 'MotionTransfer'
-    return { shotId: state.shot.id, trackIndex, ...textToVideoPlacement(state.shot.startTime, state.shot.duration, delta / pixelsPerSecond, state.side, motionTransfer ? 'MotionTransfer' : undefined) }
+    const settings = planning?.scenes.find(scene => scene.id === state.shot.sceneId)?.settings
+    const mode = settings?.task_type === 'MotionTransfer' ? 'MotionTransfer' : undefined
+    const timing = textToVideoPlacement(state.shot.startTime, state.shot.duration, delta / pixelsPerSecond, state.side, mode, getH3DurationLimit(settings))
+    return { shotId: state.shot.id, trackIndex, ...timing }
   }
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {
     const next = dragPlacement(event)

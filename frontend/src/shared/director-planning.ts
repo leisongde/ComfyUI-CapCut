@@ -21,9 +21,11 @@ const asRecord = (value: unknown): Record<string, unknown> =>
 const asText = (value: unknown, fallback = '') =>
   typeof value === 'string' ? value : fallback
 
-const asDuration = (value: unknown, fallback = 5) => {
+export const getH3DurationLimit = (settings?: Record<string, unknown>) => settings?.backend === 'tela' ? 60 : 15
+
+export const asDirectorDuration = (value: unknown, settings?: Record<string, unknown>) => {
   const number = Number(value)
-  return Number.isFinite(number) ? Math.min(15, Math.max(4, number)) : fallback
+  return Number.isFinite(number) ? Math.min(getH3DurationLimit(settings), Math.max(4, number)) : 5
 }
 
 const taskType = (value: unknown): EditingDirectorTaskType =>
@@ -149,7 +151,7 @@ export function normalizeDirectorImport(
       const imageAssetId = assetMap[asText(segment.imageAssetId)]
       const firstFrameAssetId = assetMap[asText(segment.firstFrameAssetId)]
       const lastFrameAssetId = assetMap[asText(segment.lastFrameAssetId)]
-      const duration = asDuration(segment.duration)
+      const duration = asDirectorDuration(segment.duration, scene.settings)
       const shot: EditingDirectorShot = {
         id: generateUUID(),
         sceneId,

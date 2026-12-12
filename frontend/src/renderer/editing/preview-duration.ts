@@ -1,5 +1,6 @@
 import type { EditorCore } from '@/core'
 import type { EditingDirectorPlanningState } from '../../shared/editing'
+import { asDirectorDuration } from '../../shared/director-planning'
 
 /** Planning clips extend the preview even when they are individually hidden. */
 export function getDirectorPlanningDuration(
@@ -11,7 +12,7 @@ export function getDirectorPlanningDuration(
       const startTime = Number(shot.startTime)
       const duration = Number(shot.duration)
       if (!Number.isFinite(startTime) || !Number.isFinite(duration)) continue
-      const length = scene.settings.task_type === 'RelayVSR' ? duration : Math.min(15, Math.max(4, duration))
+      const length = scene.settings.task_type === 'RelayVSR' ? duration : asDirectorDuration(duration, scene.settings)
       end = Math.max(end, Math.max(0, startTime) + length)
     }
   }

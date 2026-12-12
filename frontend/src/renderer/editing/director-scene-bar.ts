@@ -1,4 +1,5 @@
 import type { EditingDirectorScene, EditingDirectorShot } from '../../shared/editing'
+import { asDirectorDuration } from '../../shared/director-planning'
 
 // Reserve one compact row for the scene label and one row for its shot markers.
 // The ruler and playhead use this value so the two rows never overlap the timeline.
@@ -17,12 +18,8 @@ export function getDirectorSceneShots(scene: EditingDirectorScene): EditingDirec
   return scene.shots.filter((shot) => Number.isFinite(Number(shot.startTime)))
 }
 
-const getDirectorShotEndTime = (shot: EditingDirectorShot): number => {
-  const startTime = Math.max(0, Number(shot.startTime))
-  const duration = Number(shot.duration)
-  const normalizedDuration = Number.isFinite(duration) ? Math.min(15, Math.max(4, duration)) : 5
-  return startTime + normalizedDuration
-}
+const getDirectorShotEndTime = (shot: EditingDirectorShot, scene: EditingDirectorScene): number =>
+  Math.max(0, Number(shot.startTime)) + asDirectorDuration(shot.duration, scene.settings)
 
 export function getDirectorSceneRange(scene: EditingDirectorScene): {
   startTime: number
@@ -31,7 +28,7 @@ export function getDirectorSceneRange(scene: EditingDirectorScene): {
   const shots = getDirectorSceneShots(scene)
   if (shots.length === 0) return null
   const startTime = Math.min(...shots.map((shot) => Math.max(0, Number(shot.startTime))))
-  const endTime = Math.max(...shots.map(getDirectorShotEndTime))
+  const endTime = Math.max(...shots.map(shot => getDirectorShotEndTime(shot, scene)))
   return { startTime, endTime: Math.max(startTime, endTime) }
 }
 
@@ -44,7 +41,7 @@ export function getDirectorContinuityJoints(scene: EditingDirectorScene, frameRa
     // Continuity follows the director's chronological shot order. AI clips can
     // move to another visual row to avoid overlap, so the row is not part of
     // the semantic boundary.
-    if (Math.abs(getDirectorShotEndTime(previous) - shot.startTime) > epsilon + 1e-8) return []
+    if (Math.abs(getDirectorShotEndTime(previous, scene) - shot.startTime) > epsilon + 1e-8) return []
     return [{
       previousShotId: previous.id,
       shotId: shot.id,
@@ -67,7 +64,7 @@ export function areDirectorSceneShotsConnected(
   const shots = getDirectorSceneShots(scene)
     .map((shot) => ({
       startTime: Math.max(0, Number(shot.startTime)),
-      endTime: getDirectorShotEndTime(shot)
+      endTime: getDirectorShotEndTime(shot, scene)
     }))
     .sort((left, right) => left.startTime - right.startTime)
   if (shots.length < 2) return shots.length === 1

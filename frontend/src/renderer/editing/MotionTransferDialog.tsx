@@ -9,6 +9,7 @@ import { request } from './bridge'
 import { getMemberKey } from './member-key'
 import { MediaUpload } from './MediaUpload'
 import { SamplingOptions } from './SamplingOptions'
+import { TELA_H3_DEFAULTS, TelaH3Options } from './TelaH3Options'
 import type { GenerationPosition } from './text-to-video'
 
 type Field = { name: string; default: unknown; options?: string[] }
@@ -49,7 +50,7 @@ export function MotionTransferDialog({ open, onOpenChange, position, draftId, in
   useEffect(() => {
     if (!open) return
     let active = true
-    setValues({ ...initialValues, task_type: 'MotionTransfer', enhance_prompt: 'off' })
+    setValues({ ...TELA_H3_DEFAULTS, ...initialValues, task_type: 'MotionTransfer', enhance_prompt: 'off' })
     setModule(null)
     setLoading(true)
     setUploading('')
@@ -62,7 +63,7 @@ export function MotionTransferDialog({ open, onOpenChange, position, draftId, in
       const connected = modules.find(item => item.nodeType === 'CapCutMotionTransferWorkflow')
       if (!connected) throw new Error('请在 ComfyUI 画布将“CapCut MiniMax H3 动作迁移”连接到主控台，再打开面板。')
       setModule(connected)
-      setValues({ ...Object.fromEntries(connected.fields.map(field => [field.name, field.default])), ...initialValues,
+      setValues({ ...Object.fromEntries(connected.fields.map(field => [field.name, field.default])), ...TELA_H3_DEFAULTS, ...initialValues,
         task_type: 'MotionTransfer', enhance_prompt: 'off', prompt_api_key: saved })
     }).catch(error => { if (active) setError(error.message) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false; uploadRequest.current++ }
@@ -153,6 +154,8 @@ export function MotionTransferDialog({ open, onOpenChange, position, draftId, in
             {(asset || imageIds[index]) && <div className="image-to-video-caption"><small>{asset?.name ?? '素材已移除，请重新上传'}</small><button type="button" onClick={() => updateImage(index, '')}>移除</button></div>}
           </div>
         })}</div>
+<label>生成引擎<select aria-label="生成引擎" value={String(values.backend ?? 'comfyui')} onChange={event => update('backend', event.target.value)}><option value="comfyui">ComfyUI</option><option value="tela">tela H3</option></select></label>
+        <TelaH3Options values={values} update={update} role="ref2va" />
         <small>按需要上传角色图；空位保留对应关系。提示词自动生成。</small>
         <div className="text-to-video-key"><small>{getMemberKey() ? '已自动绑定当前会员的 Plus 服务。' : '请先登录会员中心并开通 Plus。'}</small></div>
         <div className="text-to-video-grid">

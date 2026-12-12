@@ -9,6 +9,8 @@ import { getMemberKey } from './member-key'
 import { MediaUpload } from './MediaUpload'
 import { SamplingOptions } from './SamplingOptions'
 import { PromptEditor, type PromptReference } from './PromptEditor'
+import { getH3DurationLimit } from '../../shared/director-planning'
+import { TELA_H3_DEFAULTS, TelaH3Options } from './TelaH3Options'
 import type { GenerationPosition } from './text-to-video'
 
 type Field = { name: string; label: string; default: unknown; options?: Array<string | { value: string; label: string }> }
@@ -54,7 +56,7 @@ export function CharacterSwapDialog({ open, onOpenChange, position, draftId, ini
   useEffect(() => {
     if (!open) return
     let active = true
-    setValues({ ...initialValues, task_type: 'CharacterSwap', start_time: 0 })
+    setValues({ ...TELA_H3_DEFAULTS, ...initialValues, task_type: 'CharacterSwap', start_time: 0 })
     setModule(null)
     setLoading(true)
     setUploading('')
@@ -69,7 +71,7 @@ export function CharacterSwapDialog({ open, onOpenChange, position, draftId, ini
       const connected = modules.find(item => item.nodeType === 'CapCutMiniMaxH3CharacterSwapWorkflow')
       if (!connected) throw new Error('请在 ComfyUI 画布将“CapCut MiniMax H3 人物替换”连接到主控台，再打开面板。')
       setModule(connected)
-      setValues({ ...Object.fromEntries(connected.fields.map(field => [field.name, field.default])), ...initialValues, task_type: 'CharacterSwap', start_time: 0, prompt_api_key: saved })
+      setValues({ ...Object.fromEntries(connected.fields.map(field => [field.name, field.default])), ...TELA_H3_DEFAULTS, ...initialValues, task_type: 'CharacterSwap', start_time: 0, prompt_api_key: saved })
     }).catch(error => { if (active) setError(error.message) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false; uploadRequest.current++; modelRequest.current++ }
   }, [open, draftId])
@@ -148,6 +150,8 @@ export function CharacterSwapDialog({ open, onOpenChange, position, draftId, ini
             {(asset || values[field.name]) && <div className="image-to-video-caption"><small>{asset?.name ?? '素材已移除，请重新上传'}</small><button type="button" onClick={() => update(field.name, '')}>移除</button></div>}
           </div>
         })}</div>
+        <label>生成引擎<select aria-label="生成引擎" value={String(values.backend ?? 'comfyui')} onChange={event => update('backend', event.target.value)}><option value="comfyui">ComfyUI</option><option value="tela">tela H3</option></select></label>
+        <TelaH3Options values={values} update={update} role="ref2va" />
         <label>被替换人物的特征描述<textarea aria-label="被替换人物的特征描述" rows={2} value={String(values.subject_prompt ?? '')} onChange={event => update('subject_prompt', event.target.value)} /><small>描述原视频中的人物，例如 girl in pink dress（穿粉色裙子的女孩），建议英文。</small></label>
         <PromptEditor value={String(values.prompt ?? '')} references={references} disabled={disabled} onChange={value => update('prompt', value)} />
         <div className="text-to-video-key"><small>沿用原工作流的替换模板，可直接修改。</small><button type="button" onClick={() => update('prompt', module?.fields.find(field => field.name === 'prompt')?.default ?? '')}>恢复工作流模板</button></div>
@@ -172,7 +176,7 @@ export function CharacterSwapDialog({ open, onOpenChange, position, draftId, ini
           <div className="text-to-video-key"><small>{getMemberKey() ? '已自动绑定当前会员的 Plus 服务。' : '请先登录会员中心并开通 Plus。'}</small><button type="button" disabled={loadingModels || !getMemberKey()} onMouseDown={event => event.preventDefault()} onClick={() => void refreshModels()}><RefreshCw size={12} />{loadingModels ? '读取中…' : '刷新模型'}</button></div>
         </>}
         <div className="text-to-video-grid">
-          <label>时长（秒）<input aria-label="时长（秒）" type="number" min={4} max={15} step="any" required value={String(values.duration ?? 5)} onChange={event => update('duration', event.target.value)} /></label>
+          <label>时长（秒）<input aria-label="时长（秒）" type="number" min={4} max={getH3DurationLimit(values)} step="any" required value={String(values.duration ?? 5)} onChange={event => update('duration', event.target.value)} /></label>
           <label>视频比例<select aria-label="视频比例" value={String(values.aspect_ratio ?? '')} onChange={event => update('aspect_ratio', event.target.value)}>{options('aspect_ratio').map(option => <option key={String(option)} value={String(option)}>{String(option)}</option>)}</select></label>
           <label>分辨率（百万像素 / MP）<input aria-label="分辨率（百万像素 / MP）" type="number" min={0.01} step="any" required value={String(values.megapixels ?? 0.4)} onChange={event => update('megapixels', event.target.value)} /></label>
         </div>

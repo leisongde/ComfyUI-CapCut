@@ -2,17 +2,48 @@ import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 
 const CHANNEL = "raccoon-editing-v1";
-const MEMBER_KEY_STORAGE = "capcut.member.plus-key";
-
-function memberKey() {
-    try { return (window.sessionStorage?.getItem(MEMBER_KEY_STORAGE) || "").trim(); }
-    catch { return ""; }
-}
 let active;
 
 async function responseJson(response) {
     if (!response.ok) throw new Error(await response.text());
     return response.json();
+}
+
+async function registerPromptSessionKey(key) {
+    const response = await api.fetchApi("/minimax-prompt/session-key", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ api_key: key }),
+    });
+    if (response.status === 404) {
+        throw new Error("当前 ComfyUI-MiniMax-prompt 不支持会员会话，请关闭提示词增强或 GPT 看图与编排后重试");
+    }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || typeof result.token !== "string" || !result.token) {
+        throw new Error(result.error || "无法准备会员会话，请重启 ComfyUI 后重试");
+    }
+    return result.token;
+}
+
+async function runTela(payload, onProgress) {
+    const created = await responseJson(await api.fetchApi("/capcut/tela/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ values: payload.values, settings: payload.settings, project_id: payload.projectId }),
+    }));
+    onProgress?.({ status: "queued", stage: "等待 tela H3 执行" });
+    for (;;) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        const status = await responseJson(await api.fetchApi(`/capcut/tela/status/${encodeURIComponent(created.job_id)}`));
+        if (status.status === "running" || status.status === "queued") {
+            onProgress?.({
+                status: status.status, percent: status.percent, stage: status.stage,
+                telaLog: status.status === "running" ? { text: status.logs ?? "", pass: status.sampling_pass } : undefined,
+            });
+        }
+        if (status.status === "completed") return [status.file];
+        if (status.status === "failed") throw new Error(status.error || "tela H3 生成失败");
+    }
 }
 
 function download(url, name) {
@@ -70,7 +101,7 @@ export async function openStudio(node, providers) {
         if (operation === "capcut:workflow-models") {
             const connection = connections().find(item => String(item.node.id) === payload.id);
             if (!connection?.provider.loadModels) throw new Error("请连接 MiniMax H3 生视频模块");
-            const key = memberKey();
+            const key = sessionStorage.getItem("capcut.member.plus-key")?.trim();
             if (!key) throw new Error("请先登录会员中心并绑定 Plus");
             return connection.provider.loadModels(key);
         }
@@ -78,10 +109,16 @@ export async function openStudio(node, providers) {
             const connection = connections().find(item => String(item.node.id) === payload.id);
             if (!connection) throw new Error("工作流已断开，请刷新连接");
             const settings = payload.settings;
-            const requiresMemberKey = payload.values?.enhance_prompt === "on";
-            const key = requiresMemberKey ? memberKey() : "";
-            if (requiresMemberKey && !key) throw new Error("请先登录会员中心并绑定 Plus");
-            payload.values = { ...payload.values, prompt_api_key: key };
+            const usesH3 = !["CapCutBodyRenderWorkflow", "CapCutRelayVSRWorkflow"].includes(connection.node.type);
+            const requiresMemberKey = usesH3 && payload.values?.enhance_prompt === "on";
+            if (requiresMemberKey) {
+                const key = sessionStorage.getItem("capcut.member.plus-key")?.trim();
+                if (!key) throw new Error("请先登录会员中心并绑定 Plus");
+                const values = { ...payload.values };
+                if (values.enhance_prompt === "on") values.prompt_api_key = await registerPromptSessionKey(key);
+                else delete values.prompt_api_key;
+                payload.values = values;
+            }
             const usesMedia = connection.provider.usesMedia?.(payload.values) ?? true;
             const mediaFields = usesMedia ? (connection.provider.fields ?? []).filter(field => field.type === "media") : [];
             if (mediaFields.length) {
@@ -103,6 +140,13 @@ export async function openStudio(node, providers) {
                 payload.asset.file = stored.fileName;
                 payload.asset.subfolder = `CapCut/${api.user || "default"}/${payload.projectId}`;
                 payload.asset.type = "input";
+            }
+            if (usesH3 && payload.values?.backend === "tela") {
+                const { prompt_api_key, ...telaValues } = payload.values;
+                if (telaValues.enhance_prompt === "on" && connection.provider.enhanceTelaPrompt) {
+                    telaValues.optimized_prompt = await connection.provider.enhanceTelaPrompt(payload.values, onProgress);
+                }
+                return runTela({ ...payload, values: telaValues }, onProgress);
             }
             const getConsolePrompt = async () => ({ consoleId: String(node.id), output: (await app.graphToPrompt(node.graph)).output });
             const result = await connection.provider.run({ node: connection.node, getConsolePrompt, values: payload.values, settings: { width: settings.canvasSize.width, height: settings.canvasSize.height, fps: settings.fps }, clip: usesMedia ? payload.clip ?? null : null, asset: usesMedia ? payload.asset ?? null : null, onProgress });

@@ -15,10 +15,12 @@ export function SamplingOptions({ values, defaultSeed, update }: {
       </select>{randomSeed && <small>每次生成抽取 0–99,999,999 的整数。</small>}</label>
       {!randomSeed && <label>种子数<input type="number" min={0} max={Number.MAX_SAFE_INTEGER} step={1} required value={String(seed)} onChange={event => update('seed', event.target.value)} /></label>}
     </div>
-    <div className="text-to-video-grid">
-      <label className="text-to-video-switch">SelfLift 渐进采样<Switch aria-label="SelfLift 渐进采样" checked={values.selflift_enabled === true} onCheckedChange={value => update('selflift_enabled', value)} /></label>
-      <label className="text-to-video-switch">放大与二采<Switch aria-label="放大与二采" checked={values.refine_enabled === true} onCheckedChange={value => update('refine_enabled', value)} /></label>
-    </div>
-    {values.refine_enabled === true && <label>放大分辨率（百万像素 / MP）<input aria-label="放大分辨率（百万像素 / MP）" type="number" min={0.1} max={16} step="any" required value={String(values.refine_megapixels ?? 1)} onChange={event => update('refine_megapixels', event.target.value)} /></label>}
+    {values.backend !== 'tela' && <>
+      <div className="text-to-video-grid">
+        <label className="text-to-video-switch">SelfLift 渐进采样<Switch aria-label="SelfLift 渐进采样" checked={values.selflift_enabled === true} onCheckedChange={value => update('selflift_enabled', value)} /></label>
+        <label className="text-to-video-switch">放大与二采<Switch aria-label="放大与二采" checked={values.refine_enabled === true} onCheckedChange={value => update('refine_enabled', value)} /></label>
+      </div>
+      {values.refine_enabled === true && <label>放大分辨率（百万像素 / MP）<input aria-label="放大分辨率（百万像素 / MP）" type="number" min={0.1} max={16} step="any" required value={String(values.refine_megapixels ?? 1)} onChange={event => update('refine_megapixels', event.target.value)} /></label>}
+    </>}
   </>
 }

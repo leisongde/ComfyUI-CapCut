@@ -3,6 +3,9 @@ import { registerCapCutWorkflow } from "./editor.js";
 import { getWorkflowNodeInputs, waitForVideo, samplingFields, applySamplingOptions, samplingPercent, fixedSeed } from "./minimax.js";
 
 export const fields = [
+    { name: "backend", label: "生成引擎", type: "select", default: "comfyui", options: [
+        { value: "comfyui", label: "ComfyUI" }, { value: "tela", label: "tela H3" },
+    ] },
     ...samplingFields,
     { name: "source_video", label: "驱动视频（必选，可使用人体白模结果）", type: "media", kind: "video", default: "" },
     { name: "character_images", label: "角色参考图（按顺序对应蓝、红、绿、品红、青、黄）", type: "media", kind: "image", multiple: true, default: [] },
