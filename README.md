@@ -1,6 +1,6 @@
 # ComfyUI-CapCut · 主控台预览版
 
-GitHub 发布版：**V0.1.8**。
+GitHub 发布版：**V0.1.9**。
 
 在 ComfyUI 画布添加 **CapCut → CapCut 主控台**，点击 **打开剪辑工作台**。首次安装后重启 ComfyUI，并刷新浏览器页面。
 
@@ -71,19 +71,19 @@ Python 依赖列在根目录 `requirements.txt`。便携版在 `ComfyUI_windows_
 
 默认连接 `https://api.lumuyi.online`，沿用参考网站配置。可通过环境变量 `CAPCUT_SUB2API_BASE_URL` 更换站点，修改后重启 ComfyUI。打开剪辑台会读取当前会员登录状态，登录或刷新会员资料时同步 Plus Key。
 
-需要使用大模型提示词增强时，请到 [api.lumuyi.online](https://api.lumuyi.online/) 登录并按服务页面购买或开通 Plus。接口地址可通过 `CAPCUT_SUB2API_BASE_URL` 自行修改。
+剪辑台中的 H3 视频生成、人物替换和动作迁移需要绑定 Plus Key。使用默认会员服务时，可在 [api.lumuyi.online](https://api.lumuyi.online/) 登录并按服务页面购买或开通 Plus。接口地址可通过 `CAPCUT_SUB2API_BASE_URL` 修改。
 
-V0.1.8 的提示词增强需要支持 `/minimax-prompt/session-key` 的 ComfyUI-MiniMax-prompt。启用 GPT 看图与编排的流程还需要支持会话凭据的 ComfyUI_ChatGpt_GW。当前公开版配套插件尚未包含这项支持。如果使用的是公开版配套插件，请在生成前关闭提示词增强或 GPT 看图与编排。
+提示词增强需要支持 `/minimax-prompt/session-key` 的 ComfyUI-MiniMax-prompt。启用 GPT 看图与编排的流程还需要支持会话凭据的 ComfyUI_ChatGpt_GW。如果已安装的配套插件缺少会话支持，请在生成前关闭提示词增强或 GPT 看图与编排。
 
 ## Tela H3 本地后端
 
-本版本新增 Tela H3 本地后端，可在剪辑台的生成引擎中选择 `tela`。它支持本地 T2VA、I2VA、FL2VA、L2VA、Ref2VA、V2VA、V2VARef、Hybrid、人物替换和动作迁移流程。人体白模渲染与 Relay VSR 继续使用对应的 ComfyUI 工作流。
+可在剪辑台的生成引擎中选择 `tela` 使用 Tela H3 本地后端。它支持本地 T2VA、I2VA、FL2VA、L2VA、Ref2VA、V2VA、V2VARef、Hybrid、人物替换和动作迁移流程。人体白模渲染与 Relay VSR 继续使用对应的 ComfyUI 工作流。
 
-Tela 运行时没有提交到 Git 仓库。Windows 运行时包含超过 GitHub 单文件限制的大型 DLL 和可执行文件，且 Tela、CUDA、Tokenizer、FFmpeg 与模型权重有各自的许可证。请把兼容的 Tela `0.5.19` 运行时放到插件目录的 `tela/bin/tela-v0.5.19/`，其中需要包含 `bin/tela.exe` 和运行时依赖。也可以通过 `CAPCUT_TELA_HOME` 或 `TELA_HOME` 指向 Tela 运行时目录。许可证和第三方声明见 [`tela/README.md`](tela/README.md)。
+Tela 运行时没有提交到 Git 仓库。Windows 运行时包含超过 GitHub 单文件限制的大型 DLL 和可执行文件，且 Tela、CUDA、Tokenizer、FFmpeg 与模型权重有各自的许可证。请把兼容的 Tela `0.5.19` 运行时放到插件目录的 `tela/bin/tela-v0.5.19/`，其中需要包含 `bin/tela.exe` 和运行时依赖。许可证和第三方声明见 [`tela/README.md`](tela/README.md)。
 
 Tela 模型不随插件提供。请将模型目录放到 `ComfyUI/models/tela/`，或者设置 `CAPCUT_TELA_MODELS` / `TELA_MODELS` 环境变量指向包含 `diffusion_models/`、`loras/` 和 `text_encoders/` 的目录。缺少运行时或模型时，生成请求会提示对应路径。
 
-工作台仍通过登录后的会员中心获取 Plus Key。Key 只在当前浏览器会话的 `sessionStorage` 中缓存，关闭提示词增强时不会写入工作流或本地 Key 文件。
+开启 Tela 提示词增强后，工作台通过配套插件优化提示词，并检查结果是否保留原来的分段。关闭增强时直接使用填写的提示词。Plus Key 只在当前浏览器会话的 `sessionStorage` 中缓存。
 
 ## MiniMax H3 固定工作流
 
@@ -127,7 +127,7 @@ Tela 模型不随插件提供。请将模型目录放到 `ComfyUI/models/tela/`�
 
 视频轨道片段右键 → **AI → 人物替换**：提取当前裁剪、变速和倒放后的片段，自动填入专用窗口的原视频位置。上传替换人物图片，填写目标人物特征、替换提示词、时长与比例。提示词沿用原工作流 2 号节点的英文模板，支持恢复模板；43、9、17、50 号分别接收视频、图片、时长与目标人物描述，44 号比例输入在打包后直接传入 20 号分辨率节点。完成可保存 AI 草稿，生成后从 42 号节点取回视频，替换预留占位。也可从 AI 轨道空白处右键新建人物替换草稿。
 
-开启 **GPT 优化提示词** 后，可设置系统提示词、Skill、导演、动作强度与模型，复用会员中心自动获取的 Plus Key 和模型列表，Key 只在当前浏览器会话缓存。生成时通过 `MiniMaxH3PromptSkill` 优化替换指令，再传入 2 号节点；50 号人物定位描述保持原文。Key 不写入工程。关闭优化时直接使用模板，不需要 Key 或提示词插件。
+开启 **GPT 优化提示词** 后，可设置系统提示词、Skill、导演、动作强度与模型，复用会员中心自动获取的 Plus Key 和模型列表，Key 只在当前浏览器会话缓存。生成时通过 `MiniMaxH3PromptSkill` 优化替换指令，再传入 2 号节点；50 号人物定位描述保持原文。Key 不写入工程。关闭优化时直接使用模板，无需调用提示词插件。剪辑台提交生成仍需绑定 Plus Key。
 
 “原片中要替换的人”用于 SAM3 定位原人物，“人物替换提示词”描述如何使用 `<Picture 1>` 修改 `<Video 1>`。起始位置从所选素材文件开头计算，不读取时间线片段的裁切或变速；默认处理 5 秒、9:16、0.4 MP，视频按 24 fps 读取，帧数沿用原流程的 `17n+5` 对齐规则。输出按所选比例缩放裁切，实际时长取决于读入帧数及对齐结果。
 

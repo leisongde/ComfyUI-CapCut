@@ -16,8 +16,6 @@ tela/
         └── assets/
 ```
 
-也可以通过 `CAPCUT_TELA_HOME` 或 `TELA_HOME` 指向包含 `bin/tela.exe` 的 Tela 运行时目录。
-
 模型权重不随本仓库提供。请把兼容的 Tela H3 模型放到 `ComfyUI/models/tela/`，或者设置 `CAPCUT_TELA_MODELS` / `TELA_MODELS` 指向包含 `diffusion_models/`、`loras/` 和 `text_encoders/` 的模型目录。
 
 Tela 的许可全文见 [`TELA-BINARY-LICENSE.txt`](TELA-BINARY-LICENSE.txt)，其第三方组件声明见 [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt)。模型权重、CUDA、FFmpeg 和其他组件仍按各自许可使用。

@@ -272,7 +272,7 @@ test("first and last frame generation maps nodes 71 and 72, selects FL2VA and ig
 test("prompt enhancement requires an explicit session key and never changes the template", async () => {
     const { buildMinimaxPrompt, values } = await adapter();
     values.enhance_prompt = "on";
-    assert.throws(() => buildMinimaxPrompt(template, {}, values), /登录会员中心并绑定 Plus/);
+    assert.throws(() => buildMinimaxPrompt(template, {}, values), /登录会员中心/);
     values.prompt_api_key = "test-session-key";
     const prompt = buildMinimaxPrompt(template, {}, values);
     assert.equal(prompt["73"].inputs["API 密钥"], "test-session-key");
@@ -389,31 +389,58 @@ test("model choices reuse the original prompt plugin endpoint", async () => {
     assert.equal((await provider.loadModels("session-key"))[0], "chosen-model");
 });
 
-test("the studio bridge opens over LAN HTTP and skips stale media for text to video", async () => {
+test("the studio bridge works over LAN and optimizes Tela prompts only when enabled", async () => {
     let handler, response;
     const origin = "http://192.168.31.124:8188";
     const paths = [];
+    let optimized = false;
+    let previewText = "Rain, no score. || Footsteps, no score.";
+    let optimizationGraph;
     const iframe = { contentWindow: { postMessage: value => { response = value; } }, isConnected: true, focus() {} };
     const window = { addEventListener: (name, listener) => { handler = listener; } };
     const context = vm.createContext({
         window, location: { origin }, crypto: { getRandomValues: bytes => globalThis.crypto.getRandomValues(bytes) },
         document: { createElement: () => iframe, body: { append() {} } },
-        URLSearchParams, Uint8Array,
+        URLSearchParams, Uint8Array, setTimeout: callback => callback(),
+        sessionStorage: { getItem: () => "test-member-key" },
     });
     const source = await readFile(new URL("../web/studio.js", import.meta.url), "utf8");
     const studio = new vm.SourceTextModule(source, { context });
-    const api = { apiURL: path => path, fetchApi: async path => {
-        paths.push(path);
-        assert.equal(path, "/capcut/studio/open");
-        return { ok: true, json: async () => ({ id: "project", name: "Test" }) };
-    } };
+    const api = {
+        apiURL: path => path,
+        async queuePrompt(_, { output }) {
+            optimizationGraph = output;
+            return { prompt_id: "text-job" };
+        },
+        async fetchApi(path, options) {
+            paths.push(path);
+            const reply = value => ({ ok: true, json: async () => value });
+            if (path === "/capcut/studio/open") return reply({ id: "project", name: "Test" });
+            if (path === "/minimax-prompt/session-key") return reply({ token: "test-token" });
+            if (path === "/history/text-job") {
+                optimized = true;
+                return reply({ "text-job": { status: { completed: true }, outputs: { preview: { text: [previewText] } } } });
+            }
+            if (path === "/capcut/tela/generate") {
+                const { values } = JSON.parse(options.body);
+                assert.equal(values.prompt_api_key, undefined);
+                if (values.enhance_prompt === "on") {
+                    assert.equal(optimized, true);
+                    assert.equal(values.optimized_prompt, "Rain, no score. || Footsteps, no score.");
+                } else assert.equal(values.optimized_prompt, undefined);
+                return reply({ job_id: "tela-job" });
+            }
+            assert.equal(path, "/capcut/tela/status/tela-job");
+            return reply({ status: "completed", file: { filename: "test.mp4" } });
+        },
+    };
     await studio.link(specifier => new vm.SyntheticModule([specifier.endsWith("app.js") ? "app" : "api"], function () {
         if (specifier.endsWith("app.js")) this.setExport("app", { canvas: { pause_rendering: false } });
         else this.setExport("api", api);
     }, { context }));
     await studio.evaluate();
     const sourceNode = { id: 2, type: "CapCutMiniMaxH3Workflow" };
-    const { provider } = await adapter();
+    const { provider, values } = await adapter(api);
     await studio.namespace.openStudio({ properties: {}, widgets: [], inputs: [{ link: 1, type: "CAPCUT_WORKFLOW" }], graph: {
         links: new Map([[1, { origin_id: 2 }]]), getNodeById: () => sourceNode, setDirtyCanvas() {}, change() {}
     } }, new Map([[sourceNode.type, { ...provider, run: async ({ values, clip, asset }) => {
@@ -432,6 +459,28 @@ test("the studio bridge opens over LAN HTTP and skips stale media for text to vi
     assert.equal(response.error, undefined);
     assert.equal(response.id, "run");
     assert.equal(paths.length, 1);
+
+    const runTela = enhance_prompt => handler({ origin, source: iframe.contentWindow, data: {
+        channel: "raccoon-editing-v1", session, type: "request", id: "run-tela", operation: "capcut:run-workflow",
+        payload: { id: "2", values: { ...values, backend: "tela", enhance_prompt, duration: 30, system_prompt: "不要背景音乐", prompt: "雨声。 || 脚步声。" },
+            settings: { canvasSize: { width: 1920, height: 1080 }, fps: 24 }, projectId: "project" }
+    } });
+    await runTela("off");
+    assert.equal(response.error, undefined);
+    assert.equal(optimizationGraph, undefined);
+    await runTela("on");
+    assert.equal(response.error, undefined);
+    assert.deepEqual(Object.keys(optimizationGraph), ["optimize", "preview"]);
+    assert.equal(optimizationGraph.optimize.class_type, "MiniMaxH3PromptSkill");
+    assert.equal(optimizationGraph.optimize.inputs["用户提示词"], "不要背景音乐,雨声。 || 脚步声。");
+    assert.match(optimizationGraph.optimize.inputs["额外要求"], /不要背景音乐[\s\S]*2 个分段/);
+    assert.match(optimizationGraph.optimize.inputs["补充上下文"], /30 秒/);
+
+    const renders = paths.filter(path => path === "/capcut/tela/generate").length;
+    previewText = "Rain and footsteps with no backing score.";
+    await runTela("on");
+    assert.match(response.error, /未保留原来的 2 个分段/);
+    assert.equal(paths.filter(path => path === "/capcut/tela/generate").length, renders);
 });
 
 test("submission queues only the fixed prompt and returns only this task's saved video", async () => {

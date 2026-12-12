@@ -35,24 +35,8 @@ ANSI_ESCAPE = re.compile(r"\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 
 
 def tela_executable():
-    executable_name = "tela.exe" if os.name == "nt" else "tela"
-    plugin_root = Path(__file__).resolve().parent
-    roots = []
-    for value in (os.environ.get("CAPCUT_TELA_HOME"), os.environ.get("TELA_HOME")):
-        if value and value.strip():
-            roots.append(Path(value.strip()).expanduser())
-    roots.extend((
-        plugin_root / "tela" / "bin" / "tela-v0.5.19",
-        plugin_root / "tela" / "bin",
-        plugin_root / "tela",
-    ))
-    candidates = []
-    for root in roots:
-        candidates.extend((root / "bin" / executable_name, root / executable_name))
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate.resolve()
-    return None
+    path = Path(__file__).resolve().parent / "tela" / "bin" / "tela-v0.5.19" / "bin" / ("tela.exe" if os.name == "nt" else "tela")
+    return path if path.is_file() else None
 
 
 def _portable_roots():
@@ -357,7 +341,7 @@ def build_tela_command(values, output, work):
     executable = tela_executable()
     models = tela_models_directory()
     if executable is None:
-        raise ValueError("未找到 Tela 可执行文件，请设置 CAPCUT_TELA_HOME 或将运行时放入插件的 tela/bin/tela-v0.5.19")
+        raise ValueError("插件内未找到 Tela 可执行文件，请将运行时放入 tela/bin/tela-v0.5.19")
     if models is None:
         raise ValueError("未找到 Tela 模型，请设置 CAPCUT_TELA_MODELS，或将模型放入 ComfyUI/models/tela")
     ref_task = task in {"Ref2VA", "V2VA", "V2VARef", "Hybrid", "CharacterSwap", "MotionTransfer"}

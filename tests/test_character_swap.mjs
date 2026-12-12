@@ -100,7 +100,7 @@ test("GPT enhancement feeds the replacement instructions while preserving the de
     const direct = buildCharacterSwapPrompt(template, {}, values);
     assert.equal(direct.prompt_enhance, undefined);
     values.enhance_prompt = "on";
-    assert.throws(() => buildCharacterSwapPrompt(template, {}, values), /登录会员中心并绑定 Plus/);
+    assert.throws(() => buildCharacterSwapPrompt(template, {}, values), /登录会员中心/);
     Object.assign(values, { prompt_api_key: "test-key", system_prompt: "只替换人物，不改变镜头", prompt_model: "chosen-model",
         prompt_skill: "chosen-skill", prompt_director: "文戏表演", prompt_intensity: "R1 写实克制", subject_prompt: "man on the left" });
     const prompt = buildCharacterSwapPrompt(template, {}, values);

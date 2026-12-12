@@ -941,13 +941,13 @@
   "config": {},
   "extra": {
     "ds": {
-      "scale": 0.19500008492766907,
+      "scale": 0.3140495867768604,
       "offset": [
-        3270.5095686984237,
-        1454.695018840819
+        1232.239763698428,
+        1432.6098321631875
       ]
     },
-    "frontendVersion": "1.59.6",
+    "frontendVersion": "1.59.15",
     "VHS_latentpreview": false,
     "VHS_latentpreviewrate": 0,
     "VHS_MetadataImage": true,

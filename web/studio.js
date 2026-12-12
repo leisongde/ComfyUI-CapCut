@@ -109,8 +109,7 @@ export async function openStudio(node, providers) {
             const connection = connections().find(item => String(item.node.id) === payload.id);
             if (!connection) throw new Error("工作流已断开，请刷新连接");
             const settings = payload.settings;
-            const usesH3 = !["CapCutBodyRenderWorkflow", "CapCutRelayVSRWorkflow"].includes(connection.node.type);
-            const requiresMemberKey = usesH3 && payload.values?.enhance_prompt === "on";
+            const requiresMemberKey = !["CapCutBodyRenderWorkflow", "CapCutRelayVSRWorkflow"].includes(connection.node.type);
             if (requiresMemberKey) {
                 const key = sessionStorage.getItem("capcut.member.plus-key")?.trim();
                 if (!key) throw new Error("请先登录会员中心并绑定 Plus");
@@ -141,7 +140,7 @@ export async function openStudio(node, providers) {
                 payload.asset.subfolder = `CapCut/${api.user || "default"}/${payload.projectId}`;
                 payload.asset.type = "input";
             }
-            if (usesH3 && payload.values?.backend === "tela") {
+            if (requiresMemberKey && payload.values?.backend === "tela") {
                 const { prompt_api_key, ...telaValues } = payload.values;
                 if (telaValues.enhance_prompt === "on" && connection.provider.enhanceTelaPrompt) {
                     telaValues.optimized_prompt = await connection.provider.enhanceTelaPrompt(payload.values, onProgress);

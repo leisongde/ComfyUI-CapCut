@@ -585,7 +585,7 @@ test('character swap submits its own media fields and sound mode, then replaces 
     assert.equal(submitted.task_type, 'CharacterSwap');
     assert.equal(submitted.start_time, 0);
     assert.ok(!Object.hasOwn(submitted, 'enhance_prompt'));
-    assert.ok(!Object.hasOwn(submitted, 'prompt_api_key'));
+    assert.equal(submitted.prompt_api_key, 'session-only-key');
     env.report({ status: 'running', percent: 50, stage: '人物重绘 4/8 步' });
     assert.equal(env.api.getTextToVideoSlot(env.editor, env.shotId).progress, 50);
     env.finish();
@@ -752,12 +752,13 @@ test('motion transfer keeps supplied durations outside the H3 dialog range throu
     }
 });
 
-test('motion transfer uses its supplied key for automatic prompts and keeps the fixed seed and sound choice', async () => {
-    for (const audio_mode of ['source', 'mute']) for (const key of ['', '  motion-test-key  ']) {
+test('motion transfer uses the browser session key for automatic prompts and keeps the fixed seed and sound choice', async () => {
+    const key = '  motion-test-key  ';
+    for (const audio_mode of ['source', 'mute']) {
         const motionValues = { task_type: 'MotionTransfer', duration: 6.3, source_video: 'driver',
             character_images: ['red', 'yellow'], character_slots: [1, 5], megapixels: 0.8, aspect_ratio: '16:9 (Widescreen)',
-            seed_mode: 'fixed', seed: '375540071883589', enhance_prompt: key.trim() ? 'on' : 'off', prompt_api_key: key, prompt_model: 'chosen-model', prompt: 'unused prompt', audio_mode };
-        const env = await setup(motionValues, { random: () => assert.fail('a fixed seed must not draw a random number') });
+            seed_mode: 'fixed', seed: '375540071883589', enhance_prompt: 'off', prompt_api_key: '', prompt_model: 'chosen-model', prompt: 'unused prompt', audio_mode };
+        const env = await setup(motionValues, { key, random: () => assert.fail('a fixed seed must not draw a random number') });
         const task = env.api.generateTextToVideo(env.editor, env.shotId, 'motion-module', motionValues);
         const slot = env.editor.timeline.getTracks().flatMap(track => track.elements)[0];
         assert.equal(slot.name, '动作迁移');
@@ -775,7 +776,7 @@ test('motion transfer uses its supplied key for automatic prompts and keeps the 
         assert.equal(submitted.seed, 375540071883589);
         assert.ok(!Object.hasOwn(submitted, 'seed_mode'));
         assert.equal(submitted.prompt, '');
-        assert.equal(submitted.enhance_prompt, key.trim() ? 'on' : 'off');
+        assert.equal(submitted.enhance_prompt, 'on');
         assert.equal(submitted.prompt_api_key, key.trim());
         assert.equal(submitted.prompt_model, 'chosen-model');
         assert.equal(submitted.audio_mode, audio_mode);
@@ -794,9 +795,10 @@ test('motion transfer uses its supplied key for automatic prompts and keeps the 
 });
 
 test('saved motion shots use the browser session key for single and batch generation without putting it in the project', async () => {
-    for (const key of ['', 'saved-motion-key']) for (const single of [true, false]) {
+    const key = 'saved-motion-key';
+    for (const enhance_prompt of ['off', 'on']) for (const single of [true, false]) {
         const draft = { task_type: 'MotionTransfer', duration: 5, source_video: 'driver', character_images: ['person'], character_slots: [1],
-            prompt_api_key: 'discard-this-key', enhance_prompt: key ? 'on' : 'off', selflift_enabled: true, refine_enabled: true, refine_megapixels: '1.2' };
+            prompt_api_key: 'discard-this-key', enhance_prompt, selflift_enabled: true, refine_enabled: true, refine_megapixels: '1.2' };
         const env = await setup(draft, { key: 'other-provider-key', motionKey: key,
             modules: [{ id: 'motion', nodeType: 'CapCutMotionTransferWorkflow', fields: [{ name: 'prompt_model', default: 'chosen-model' }] }],
             media: [{ id: 'driver', type: 'video' }, { id: 'person', type: 'image' }],
@@ -804,7 +806,7 @@ test('saved motion shots use the browser session key for single and batch genera
         assert.equal((await env.api.generateAIShots(env.editor, single ? [env.shotId] : undefined)).completed, 1);
         const submitted = env.calls.find(call => call.operation === 'capcut:run-workflow').payload;
         assert.equal(submitted.id, 'motion');
-        assert.equal(submitted.values.enhance_prompt, key ? 'on' : 'off');
+        assert.equal(submitted.values.enhance_prompt, 'on');
         assert.equal(submitted.values.prompt_api_key, key);
         assert.equal(submitted.values.prompt_model, 'chosen-model');
         assert.equal(submitted.values.selflift_enabled, true);
@@ -915,22 +917,18 @@ test('all H3 editors preserve the enhancement switch in drafts and submitted gen
     }
 });
 
-test('saved shots run without an API key when enhancement is off and default to on when unset', async () => {
+test('saved shots require the browser session key even when enhancement is off', async () => {
     const draft = { ...values, task_type: 'T2VA', enhance_prompt: 'off', prompt_api_key: '' };
     const env = await setup(draft, { key: '', onRun: async () => [{ filename: 'result.mp4' }],
         modules: [{ id: 'module', nodeType: 'CapCutMiniMaxH3Workflow', fields: [{ name: 'enhance_prompt', default: 'off' }] }] });
-    const next = env.api.saveTextToVideoDraft(env.planning(), { startTime: 10, trackIndex: 0 }, { ...draft, prompt: '第二个镜头' });
-    env.setPlanning(next);
-    assert.equal((await env.api.generateAIShots(env.editor)).completed, 2);
-    assert.equal((await env.api.generateAIShots(env.editor, [env.shotId])).completed, 1);
-    const runs = env.calls.filter(call => call.operation === 'capcut:run-workflow');
-    assert.equal(runs.length, 3);
-    assert.ok(runs.every(call => call.payload.values.enhance_prompt === 'off' && call.payload.values.prompt_api_key === ''));
+    await assert.rejects(env.api.generateAIShots(env.editor), /登录会员中心/);
+    await assert.rejects(env.api.generateAIShots(env.editor, [env.shotId]), /登录会员中心/);
+    await assert.rejects(env.api.generateTextToVideo(env.editor, env.shotId, 'module', draft), /登录会员中心/);
     const restored = JSON.parse(JSON.stringify(env.planning()));
     delete restored.scenes[0].settings.enhance_prompt;
     env.setPlanning(restored);
     await assert.rejects(env.api.generateAIShots(env.editor, [env.shotId]), /登录会员中心/);
-    assert.equal(env.calls.filter(call => call.operation === 'capcut:run-workflow').length, 3);
+    assert.equal(env.calls.filter(call => call.operation === 'capcut:run-workflow').length, 0);
 });
 
 test('current-shot generation runs only the clicked shot, restores live settings and permits explicit regeneration', async () => {

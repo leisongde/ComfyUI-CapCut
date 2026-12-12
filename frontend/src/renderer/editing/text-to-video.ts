@@ -44,7 +44,7 @@ function savedShotRequest(editor: EditorCore, shotId: string, modules: Generatio
     if (!shot.prompt.trim()) throw new Error('请填写提示词')
     if (values.enhance_prompt === 'on' && !key.trim()) throw new Error('请先登录会员中心并绑定 Plus')
   }
-  if (mode === 'MotionTransfer' && values.enhance_prompt === 'on' && !motionKey.trim()) throw new Error('请先登录会员中心并绑定 Plus')
+  if (mode === 'MotionTransfer' && !motionKey.trim()) throw new Error('请先登录会员中心并绑定 Plus')
   if (mode === 'CharacterSwap' && !String(values.subject_prompt ?? '').trim()) throw new Error('请描述原视频中需要被替换的人物')
   const mediaFields = module.fields.filter(field => field.type === 'media' && (mode === 'CharacterSwap' || mode === 'BodyRender' || mode === 'MotionTransfer' || mode === 'RelayVSR'
     || (mode === 'I2VA' && field.name === 'first_frame') || (mode === 'FL2VA' && ['first_frame', 'last_frame'].includes(field.name))
@@ -105,8 +105,7 @@ export async function generateAIShots(editor: EditorCore, shotIds?: string[], on
     const key = getMemberKey()
     const needsMemberKey = candidates.some(shot => {
       const taskType = findDirectorScene(getDirectorPlanning(editor.project.getActive())!, shot.id)?.settings.task_type
-      const settings = findDirectorScene(getDirectorPlanning(editor.project.getActive())!, shot.id)?.settings
-      return taskType !== 'BodyRender' && taskType !== 'RelayVSR' && settings?.enhance_prompt === 'on'
+      return taskType !== 'BodyRender' && taskType !== 'RelayVSR'
     })
     if (needsMemberKey && !key) throw new Error('请先登录会员中心并绑定 Plus')
     const modules = await request<GenerationModule[]>('capcut:workflows' as never)
@@ -346,7 +345,7 @@ async function runTextToVideo(editor: EditorCore, shotId: string, moduleId: stri
   const shot = planning && findDirectorShot(planning, shotId)
   if (!planning || !scene || !shot) throw new Error('AI 片段已移除')
   const taskMode = String(scene.settings.task_type ?? '')
-  if (taskMode !== 'BodyRender' && taskMode !== 'RelayVSR' && values.enhance_prompt === 'on' && !getMemberKey()) throw new Error('请先登录会员中心并绑定 Plus')
+  if (taskMode !== 'BodyRender' && taskMode !== 'RelayVSR' && !getMemberKey()) throw new Error('请先登录会员中心并绑定 Plus')
   if (shot.generationStatus === 'queued' || shot.generationStatus === 'running') throw new Error('这个片段正在生成')
   const firstLastFrames = shot.taskType === 'fl2v'
   const characterSwap = scene.settings.task_type === 'CharacterSwap'
@@ -391,8 +390,10 @@ async function runTextToVideo(editor: EditorCore, shotId: string, moduleId: stri
     let seed = fixedSeed == null ? undefined : Number(fixedSeed)
     if (!bodyRender && seed_mode === 'random') seed = Math.floor(Math.random() * 100_000_000)
     const generationValues: Record<string, unknown> = relayVSR ? {
+      backend: values.backend ?? 'comfyui',
       task_type: 'RelayVSR', source_video: values.source_video, scale: values.scale, detail: values.detail
     } : bodyRender ? {
+      backend: values.backend ?? 'comfyui',
       task_type: 'BodyRender', source_video: values.source_video, subject_prompt: values.subject_prompt,
       output_mode: 'colored', start_time: 0, duration: 0, frame_rate: values.frame_rate ?? 24,
       longest_side: values.longest_side ?? 736, audio_mode: 'source'
@@ -403,13 +404,13 @@ async function runTextToVideo(editor: EditorCore, shotId: string, moduleId: stri
       character_slots: values.character_slots, duration: shot.duration, start_time: 0,
       aspect_ratio: values.aspect_ratio, megapixels: values.megapixels, longest_side: values.longest_side ?? 736,
       selflift_enabled: values.selflift_enabled, refine_enabled: values.refine_enabled, refine_megapixels: values.refine_megapixels,
-      seed, prompt: '', enhance_prompt: values.enhance_prompt === 'on' ? 'on' : 'off',
-      prompt_api_key: values.enhance_prompt === 'on' ? getMemberKey() : '', prompt_model: values.prompt_model,
+      seed, prompt: '', enhance_prompt: getMemberKey() ? 'on' : 'off',
+      prompt_api_key: getMemberKey(), prompt_model: values.prompt_model,
       audio_mode: values.audio_mode === 'mute' ? 'mute' : 'source'
     } : characterSwap ? { ...workflowValues, seed, duration: shot.duration, start_time: 0, task_type: 'CharacterSwap' } : { ...workflowValues, seed, duration: shot.duration, task_type: referenceEdit ? 'V2VARef' : videoEdit ? 'V2VA' : referenceToVideo ? 'Ref2VA' : firstLastFrames ? 'FL2VA' : imageToVideo ? 'I2VA' : 'T2VA', enhance_prompt: values.enhance_prompt === 'off' ? 'off' : 'on', audio_mode: 'native',
       first_frame: imageToVideo ? values.first_frame : '', last_frame: firstLastFrames ? values.last_frame : '',
       ref_images: referenceToVideo || referenceEdit ? values.ref_images ?? [] : [], ref_videos: videoEdit ? (values.ref_videos as string[]).slice(0, 1) : referenceToVideo ? values.ref_videos ?? [] : [], ref_audios: referenceToVideo || referenceEdit ? values.ref_audios ?? [] : [], drive_audio: '', final_audio: '' }
-    if (!bodyRender && !relayVSR && values.enhance_prompt === 'on') generationValues.prompt_api_key = getMemberKey()
+    if (!bodyRender && !relayVSR) generationValues.prompt_api_key = getMemberKey()
     const submittedValues = guideFile ? { ...generationValues, continuity_video: guideFile, continuity_frames: getAIShotGuideFrames(shot) } : generationValues
     const files = await request<ShotFile[]>('capcut:run-workflow' as never,
       { id: moduleId, values: submittedValues, settings: project.settings, projectId }, [], 24 * 60 * 60 * 1000, progress)
