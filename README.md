@@ -11,7 +11,7 @@
 </p>
 # ComfyUI-CapCut · 主控台预览版
 
-GitHub 发布版：**V0.2.0**。
+GitHub 发布版：**V0.2.1**。
 
 在 ComfyUI 画布添加 **CapCut → CapCut 主控台**，点击 **打开剪辑工作台**。首次安装后重启 ComfyUI，并刷新浏览器页面。
 需要下载tela H3后端依赖放入ComfyUI-CapCut目录里
