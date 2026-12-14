@@ -212,8 +212,12 @@ def tela_size(aspect, megapixels):
     return width, height
 
 
-def tela_frames(seconds):
-    frames = max(1, round(float(seconds or 5) * 24))
+def tela_duration_frames(seconds):
+    return max(1, round(float(seconds or 5) * 24))
+
+
+def tela_frames(seconds, guide_frames=0):
+    frames = tela_duration_frames(seconds) + guide_frames
     return 5 + 17 * max(0, math.ceil((frames - 5) / 17))
 
 
@@ -332,7 +336,7 @@ def tela_checkpoint_quant(checkpoint):
     return "int8"
 
 
-def build_tela_command(values, output, work):
+def build_tela_command(values, output, work, guide_frames=0):
     task = str(values.get("task_type", "T2VA"))
     if task in {"BodyRender", "RelayVSR"}:
         raise ValueError("tela H3 不支持此处理模式")
@@ -402,7 +406,7 @@ def build_tela_command(values, output, work):
         beats[0] = f"<Video 1> {beats[0]}"
     prompt_file = work / "prompt.txt"
     width, height = tela_size(values.get("aspect_ratio"), values.get("megapixels"))
-    frames = tela_frames(values.get("duration", 5))
+    frames = tela_frames(values.get("duration", 5), guide_frames)
     if dwd_enabled:
         if tela_lowbit_lora_mode(checkpoint, "dit=w4a8") == "branch":
             checkpoint_names = (
@@ -573,7 +577,7 @@ def parse_tela_progress(text):
     return None
 
 
-async def run_tela_job(job_id, executable, command, work, output, models, values):
+async def run_tela_job(job_id, executable, command, work, output, models, values, guide_path=None, guide_frames=0):
     job = TELA_JOBS[job_id]
     job.update(status="running", stage="正在启动 Tela H3", sampling_pass=1)
     first_output = work / "first_pass.mp4"
@@ -632,8 +636,25 @@ async def run_tela_job(job_id, executable, command, work, output, models, values
         first_result = first_output if refine_enabled else rendered
         # A relative filename also keeps Tela's temporary .f32 audio path ASCII.
         first_command = tela_replace_output(command, first_result.name)
+        guide_mask = None
+        if guide_path is not None:
+            from .ai_video import prepare_tela_guide, trim_tela_guide
+
+            job["stage"] = f"正在读取上一段的末尾 {guide_frames} 帧"
+            width, height = map(int, tela_command_value(command, "--size").split("x"))
+            total_frames = int(tela_command_value(command, "--frames"))
+            canvas, guide_mask, audio = await asyncio.to_thread(
+                prepare_tela_guide, guide_path, work, width, height, guide_frames, total_frames, values.get("audio_mode") != "mute"
+            )
+            first_command.extend(["--canvas", canvas.name, "--mask", guide_mask.name, "--denoise", "1"])
+            if audio is not None:
+                first_command.extend(["--ref", audio.name])
+                with (work / "prompt.txt").open("a", encoding="utf-8") as prompt_file:
+                    prompt_file.write("\nContinue voices and ambience from the preceding segment's audio reference, following the scene's audio instructions.")
         if refine_enabled:
             refine_command = build_tela_refine_command(values, command, first_output.name, rendered.name, work, models)
+            if guide_mask is not None:
+                refine_command.extend(["--mask", guide_mask.name])
             job.update(percent=0, stage="正在执行 Tela 一采")
         returncode, error = await run_process(first_command, 0, 70 if refine_enabled else 100)
         if returncode or not first_result.is_file() or not first_result.stat().st_size:
@@ -653,9 +674,14 @@ async def run_tela_job(job_id, executable, command, work, output, models, values
                 job.update(status="failed", stage="Tela 二采失败", error=error or f"Tela 二采未写出视频（退出码 {returncode}）")
                 return
 
+        if guide_path is not None:
+            job["stage"] = "正在裁掉段间引导"
+            trimmed = work / "trimmed.mp4"
+            await asyncio.to_thread(trim_tela_guide, rendered, trimmed, guide_frames, tela_duration_frames(values.get("duration")))
+            rendered = trimmed
         await asyncio.to_thread(shutil.move, rendered, output)
         job.update(status="completed", percent=100, stage="视频已保存", file={"filename": output.name, "subfolder": "", "type": "output"})
-    except (OSError, ValueError, asyncio.CancelledError) as error:
+    except (OSError, ValueError, av.error.FFmpegError, asyncio.CancelledError) as error:
         if isinstance(error, asyncio.CancelledError):
             raise
         job.update(status="failed", stage="Tela 生成失败", error=str(error))
@@ -904,9 +930,9 @@ def register_routes():
     routes = PromptServer.instance.routes
     tela_lock = asyncio.Lock()
 
-    async def run_queued_tela_job(job_id, executable, command, work, output, models, values):
+    async def run_queued_tela_job(job_id, executable, command, work, output, models, values, guide_path, guide_frames):
         async with tela_lock:
-            await run_tela_job(job_id, executable, command, work, output, models, values)
+            await run_tela_job(job_id, executable, command, work, output, models, values, guide_path, guide_frames)
 
     @routes.get("/capcut/status")
     async def status(request):
@@ -923,17 +949,30 @@ def register_routes():
                 raise ValueError("Tela 请求参数无效")
             project_dir = root(request)
             project_path(project_dir, project_id)
+            guide_path, guide_frames = None, 0
+            if values.get("continuity_video") is not None:
+                from .ai_video import GUIDE_FRAMES, video_path
+
+                if values.get("task_type", "T2VA") not in {"T2VA", "Ref2VA"}:
+                    raise ValueError("Tela 段间引导适用于文生视频和多参考生视频")
+                guide_frames = values.get("continuity_frames", GUIDE_FRAMES)
+                if not isinstance(guide_frames, int) or not 5 <= guide_frames <= 56:
+                    raise ValueError("段间引导帧数无效")
+                guide_file = values["continuity_video"]
+                guide_path = video_path(guide_file, ("input", "output", "temp"))
+                if guide_file["type"] == "input" and guide_path.parent != media_directory(project_dir, project_id):
+                    raise ValueError("引导视频不在当前工程素材目录")
             job_id = uuid.uuid4().hex
             work = project_dir / "tela" / job_id
             work.mkdir(parents=True, exist_ok=True)
             output = Path(folder_paths.get_output_directory()).resolve() / f"capcut_tela_{job_id}.mp4"
             try:
-                executable, command, models = await asyncio.to_thread(build_tela_command, values, output, work)
+                executable, command, models = await asyncio.to_thread(build_tela_command, values, output, work, guide_frames)
             except (ValueError, OSError, TypeError):
                 shutil.rmtree(work, ignore_errors=True)
                 raise
             TELA_JOBS[job_id] = {"status": "queued", "percent": 0, "stage": "等待 Tela H3 执行", "owner": project_dir}
-            asyncio.create_task(run_queued_tela_job(job_id, executable, command, work, output, models, values))
+            asyncio.create_task(run_queued_tela_job(job_id, executable, command, work, output, models, values, guide_path, guide_frames))
         except (ValueError, OSError, TypeError) as error:
             raise web.HTTPBadRequest(text=str(error))
         return web.json_response({"job_id": job_id})

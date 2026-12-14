@@ -53,7 +53,7 @@ def run_ffmpeg(args, timeout):
 
 def video_info(path):
     try:
-        with av.open(str(path)) as container:
+        with av.open(str(path), options={"protocol_whitelist": "file,pipe"}) as container:
             if not container.streams.video:
                 raise ValueError('素材没有视频轨道')
             stream = container.streams.video[0]
@@ -83,6 +83,45 @@ def guide_tail(path, width, height, guide_frames=GUIDE_FRAMES):
         audio = run_ffmpeg([*inputs, '-map', '0:a:0', '-vn', '-af', 'aresample=48000:async=1:first_pts=0,apad',
                            '-t', f'{length:.9f}', '-ac', '2', '-ar', '48000', '-f', 'f32le', 'pipe:1'], 90)
     return video, audio
+
+
+def prepare_tela_guide(path, work, width, height, guide_frames, total_frames, use_audio):
+    duration, _, _, _, has_audio, offset = video_info(path)
+    length = guide_frames / GUIDE_FPS
+    start = offset + max(0, duration - length)
+    padding = max(0, guide_frames - math.ceil(duration * GUIDE_FPS))
+    source = ['-protocol_whitelist', 'file,pipe', '-ss', f'{start:.9f}', '-i', str(path)]
+    encoding = ['-an', '-frames:v', str(total_frames), '-c:v', 'libx264', '-preset', 'ultrafast',
+                '-crf', '0', '-pix_fmt', 'yuv420p', '-threads', '2']
+    canvas = work / 'guide_canvas.mp4'
+    mask = work / 'guide_mask.mp4'
+    run_ffmpeg([*source, '-map', '0:v:0', '-filter_threads', '1', '-vf',
+                f'fps={GUIDE_FPS}:round=up,scale={width}:{height}:force_original_aspect_ratio=increase,'
+                f'crop={width}:{height},setsar=1,tpad=start_mode=clone:start={padding}:stop_mode=clone:stop={total_frames}',
+                *encoding, str(canvas)], 120)
+    run_ffmpeg(['-f', 'lavfi', '-i', f"color=black:s=32x32:r={GUIDE_FPS},drawbox=color=white:t=fill:enable='gte(n,{guide_frames})'",
+                *encoding, str(mask)], 90)
+    audio = None
+    if use_audio and has_audio:
+        audio = work / 'guide_audio.wav'
+        run_ffmpeg([*source, '-map', '0:a:0', '-vn', '-af',
+                    f'aresample=48000:async=1:first_pts=0,adelay={padding * 2000}S:all=1,apad',
+                    '-t', f'{length:.9f}', '-ac', '2', '-c:a', 'pcm_s16le', str(audio)], 90)
+    return canvas, mask, audio
+
+
+def trim_tela_guide(path, destination, guide_frames, output_frames):
+    end = guide_frames + output_frames
+    _, _, _, fps, has_audio, _ = video_info(path)
+    args = ['-i', str(path), '-map', '0:v:0', '-vf', f'trim=start_frame={guide_frames}:end_frame={end},setpts=PTS-STARTPTS',
+            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-threads', '4']
+    if has_audio:
+        args.extend(['-map', '0:a:0', '-af', f'atrim=start={guide_frames / fps:.9f}:end={end / fps:.9f},asetpts=PTS-STARTPTS',
+                     '-c:a', 'aac', '-b:a', '192k'])
+    run_ffmpeg([*args, '-movflags', '+faststart', str(destination)], 180)
+    with av.open(str(destination)) as container:
+        if container.streams.video[0].frames != output_frames:
+            raise ValueError('Tela 段间引导裁剪后的帧数不正确')
 
 
 def concatenate_shots(files):

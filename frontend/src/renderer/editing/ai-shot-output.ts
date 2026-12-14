@@ -44,6 +44,6 @@ export function getAIShotExportGroups(shots: EditingDirectorShot[], fps: number)
 }
 
 export function supportsAIShotGuide(values: Record<string, unknown>) {
-  return (values.task_type === 'T2VA' || values.task_type === 'Ref2VA') &&
-    values.selflift_enabled !== true && values.refine_enabled !== true
+  if (values.task_type !== 'T2VA' && values.task_type !== 'Ref2VA') return false
+  return values.backend === 'tela' || (values.selflift_enabled !== true && values.refine_enabled !== true)
 }

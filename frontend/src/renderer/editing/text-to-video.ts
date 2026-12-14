@@ -67,7 +67,7 @@ async function resolveShotGuide(
 ) {
   const warn = (reason: string) => toast.warning(`${shot.title}将按硬切生成`, { description: reason })
   if (!supportsAIShotGuide(values)) {
-    warn('段间引导适用于文生视频和多参考生视频的基础采样')
+    warn('段间引导适用于文生视频和多参考生视频。ComfyUI 模式需关闭渐进采样和二采。')
     return
   }
   if (shot.guideSourceAssetId) {
