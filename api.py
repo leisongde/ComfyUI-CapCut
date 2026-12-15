@@ -63,9 +63,6 @@ def bundled_tool(name, required=True):
         if package and package.origin:
             binaries = Path(package.origin).parent / "binaries"
             candidates.extend(sorted(binaries.glob("ffmpeg-*.exe" if os.name == "nt" else "ffmpeg-*")))
-    system_tool = shutil.which(executable_name)
-    if system_tool:
-        candidates.append(Path(system_tool))
     if name == "ffprobe":
         candidates.extend((plugin_tools / "ffprobe.bat", plugin_tools / "ffprobe.cmd", plugin_tools / "ffprobe"))
     for candidate in candidates:

@@ -105,9 +105,10 @@ type MemberCenterProps = {
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onAuthChange?: (loggedIn: boolean) => void
+  exitLockedEditor?: () => void
 }
 
-export function MemberCenter({ open: controlledOpen, onOpenChange, onAuthChange }: MemberCenterProps = {}) {
+export function MemberCenter({ open: controlledOpen, onOpenChange, onAuthChange, exitLockedEditor }: MemberCenterProps = {}) {
   const [internalOpen, setInternalOpen] = useState(false), [reload, setReload] = useState(0)
   const open = controlledOpen ?? internalOpen
   const setOpen = (value: boolean) => {
@@ -117,7 +118,7 @@ export function MemberCenter({ open: controlledOpen, onOpenChange, onAuthChange 
   const [member, setMember] = useState<MemberState | null>(null)
   const [settings, setSettings] = useState<AuthSettings | null>(null)
   const [mode, setMode] = useState<'login' | 'register'>('login')
-  const [busy, setBusy] = useState(false), [loading, setLoading] = useState(false)
+  const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true)
   const [error, setError] = useState(''), [notice, setNotice] = useState('')
   const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [confirmation, setConfirmation] = useState('')
   const [code, setCode] = useState(''), [invitation, setInvitation] = useState(''), [promo, setPromo] = useState('')
@@ -142,46 +143,28 @@ export function MemberCenter({ open: controlledOpen, onOpenChange, onAuthChange 
     else { clearMemberKey(); onAuthChange?.(false) }
     setOrder(current => current?.account === value.user?.id ? current : null)
   }
+  useEffect(() => { clearMemberKey() }, [])
   useEffect(() => {
     let active = true
-    clearMemberKey()
-    void memberRequest<MemberState>('status').then(async value => {
-      if (value.logged_in) {
-        value = await memberRequest<MemberState>('refresh')
-        if (value.key_status === 'bound') {
-          const result = await memberRequest<{ key: string }>('key')
-          if (result.key) setMemberKey(result.key)
-          else clearMemberKey()
-        }
-      }
-      if (active) apply(value)
-    }).catch(() => { if (active) { clearMemberKey(); onAuthChange?.(false) } })
-    return () => { active = false }
-  }, [])
-  useEffect(() => {
-    if (!open) return
-    let active = true
-    setLoading(true); setError(''); setNotice(''); setPassword(''); setConfirmation('')
-    clearMemberKey()
+    setLoading(true); setError('')
     void memberRequest<MemberState>('status').then(async current => {
-      if (current.logged_in) {
-        current = await memberRequest<MemberState>('refresh')
-        if (current.key_status === 'bound') {
-          const result = await memberRequest<{ key: string }>('key')
-          if (result.key) setMemberKey(result.key)
-          else clearMemberKey()
-        } else clearMemberKey()
-      }
+      if (!active) return
+      if (current.logged_in) current = await memberRequest<MemberState>('refresh')
       if (!active) return
       apply(current)
       setNickname(current.user?.username || '')
-      if (!current.logged_in && !current.requires_2fa) {
+      if (current.logged_in && current.key_status === 'bound') {
+        const { key } = await memberRequest<{ key: string }>('key')
+        if (active) setMemberKey(key)
+      } else if (current.logged_in) {
+        clearMemberKey()
+      } else if (!current.requires_2fa) {
         const config = await memberRequest<AuthSettings>('settings')
         if (active) { setSettings(config); if (config.registration_enabled === false) setMode('login') }
       }
-    }).catch(error => { clearMemberKey(); if (active) setError(error.message) }).finally(() => { if (active) setLoading(false) })
+    }).catch(error => { if (active) setError(error.message) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [open, reload])
+  }, [reload])
   useEffect(() => {
     if (countdown <= 0) return
     const timer = setTimeout(() => setCountdown(value => value - 1), 1000)
@@ -356,13 +339,17 @@ export function MemberCenter({ open: controlledOpen, onOpenChange, onAuthChange 
   const unavailable = busy || loading
 
   return <>
-    <button className="member-trigger" aria-label="会员中心" title={member?.logged_in ? `${displayName} · 会员中心` : '会员中心 · 登录 / 注册'} onClick={() => setOpen(true)}>
+    <button className="member-trigger" aria-label="会员中心" title={member?.logged_in ? `${displayName} · 会员中心` : '会员中心 · 登录 / 注册'} onClick={() => {
+      if (member?.logged_in && !unavailable) setReload(value => value + 1)
+      setOpen(true)
+    }}>
       <UserRound size={16} /><span>{member?.logged_in ? displayName : '会员中心'}</span>
     </button>
-    <Dialog open={open} onOpenChange={value => { if (!busy) { setOpen(value); if (!value) { setPassword(''); setConfirmation(''); setAvatarChange(undefined); setCheckout(null); setHistory(undefined) } } }}>
-      <DialogContent className={`member-dialog${member?.logged_in ? ' member-dashboard' : ''}`}>
+    <Dialog open={open} onOpenChange={value => { if (!busy && !exitLockedEditor) { setOpen(value); if (!value) { setPassword(''); setConfirmation(''); setAvatarChange(undefined); setCheckout(null); setHistory(undefined) } } }}>
+      <DialogContent className={`member-dialog${member?.logged_in ? ' member-dashboard' : ''}${exitLockedEditor ? ' member-required' : ''}`}>
         <DialogHeader className="member-dialog-head">
-          <div><DialogTitle>会员中心</DialogTitle><DialogDescription>{member?.logged_in ? 'Sub2API 会员账户' : '已有 Sub2API 账号可直接登录，首次使用请注册。'}</DialogDescription></div>
+          <div><DialogTitle>会员中心</DialogTitle><DialogDescription>{member?.logged_in ? 'Sub2API 会员账户' : exitLockedEditor ? '登录或注册后继续剪辑。' : '已有 Sub2API 账号可直接登录，首次使用请注册。'}</DialogDescription></div>
+          {exitLockedEditor && <button type="button" className="member-control" disabled={busy} onClick={exitLockedEditor}>返回 ComfyUI</button>}
           {member?.logged_in && <button type="button" className="member-control member-logout" disabled={unavailable} onClick={() => void logout()}><LogOut size={14} />退出登录</button>}
         </DialogHeader>
         <div className="member-body" key={member?.logged_in ? 'dashboard' : 'login'}>
