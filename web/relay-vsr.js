@@ -10,6 +10,9 @@ const models = {
 registerCapCutWorkflow("CapCutRelayVSRWorkflow", {
     label: "Relay VSR 视频放大",
     fields: [
+        { name: "backend", label: "生成引擎", type: "select", default: "comfyui", options: [
+            { value: "comfyui", label: "ComfyUI" }, { value: "tela", label: "tela H3" },
+        ] },
         { name: "source_video", label: "原视频", type: "media", kind: "video", default: "" },
         { name: "scale", label: "放大倍率", type: "select", default: "x2", options: [
             { value: "x2", label: "X2" }, { value: "x4", label: "X4" },

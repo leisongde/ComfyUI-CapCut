@@ -58,18 +58,18 @@ def bundled_tool(name, required=True):
     for root in _portable_roots():
         candidates.extend((root / executable_name, root / "ComfyUI" / executable_name, root / "python_embeded" / "Scripts" / executable_name, root / "python_embeded" / "bin" / executable_name))
     plugin_tools = Path(__file__).resolve().parent / "tools"
+    if name == "ffprobe":
+        candidates.extend((plugin_tools / "ffprobe.bat", plugin_tools / "ffprobe.cmd", plugin_tools / "ffprobe"))
     if name == "ffmpeg":
         package = find_spec("imageio_ffmpeg")
         if package and package.origin:
             binaries = Path(package.origin).parent / "binaries"
             candidates.extend(sorted(binaries.glob("ffmpeg-*.exe" if os.name == "nt" else "ffmpeg-*")))
-    if name == "ffprobe":
-        candidates.extend((plugin_tools / "ffprobe.bat", plugin_tools / "ffprobe.cmd", plugin_tools / "ffprobe"))
     for candidate in candidates:
         if candidate.is_file():
             return candidate.resolve()
     if required:
-        raise ValueError(f"未找到 {name}，请检查 ComfyUI 便携版环境或将其添加到 PATH 后重启 ComfyUI")
+        raise ValueError(f"未找到 ComfyUI 便携版 {name}，请确认便携包内的 Python 环境完整")
     return None
 
 
@@ -342,7 +342,7 @@ def build_tela_command(values, output, work, guide_frames=0):
     executable = tela_executable()
     models = tela_models_directory()
     if executable is None:
-        raise ValueError("插件内未找到 Tela 可执行文件，请将运行时放入 tela/bin/tela-v0.5.19")
+        raise ValueError("插件内未找到 tela.exe")
     if models is None:
         raise ValueError("未找到 Tela 模型，请设置 CAPCUT_TELA_MODELS，或将模型放入 ComfyUI/models/tela")
     ref_task = task in {"Ref2VA", "V2VA", "V2VARef", "Hybrid", "CharacterSwap", "MotionTransfer"}

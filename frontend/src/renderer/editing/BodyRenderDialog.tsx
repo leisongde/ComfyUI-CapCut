@@ -112,6 +112,7 @@ export function BodyRenderDialog({ mode, open, onOpenChange, position, draftId, 
           <label>细节<input type="number" min={0} max={1} step={0.01} required value={String(values.detail ?? '')}
             onChange={event => setValues(previous => ({ ...previous, detail: event.target.value }))} /></label>
         </>}
+<label>生成引擎<select aria-label="生成引擎" value={String(values.backend ?? 'comfyui')} onChange={event => setValues(previous => ({ ...previous, backend: event.target.value }))}><option value="comfyui">ComfyUI</option><option value="tela">tela H3</option></select></label>
         {!relayVSR && <label>提示词<textarea aria-label="提示词" rows={3} value={String(values.subject_prompt ?? '')} onChange={event => setValues(previous => ({ ...previous, subject_prompt: event.target.value }))} /><small>描述需要跟踪的人物，例如 person 或 man on the left，建议英文。</small></label>}
       </fieldset>
       {error && <p role="alert" className="text-to-video-error">{error}</p>}

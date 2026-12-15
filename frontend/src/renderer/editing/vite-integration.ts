@@ -112,6 +112,7 @@ export function cutiaDesktopIntegration(root: string): {
     '@cutia-desktop/scene-split-button': resolve(native, 'scene-split/SceneSplitButton.tsx'),
     '@cutia-desktop/preview-duration': resolve(native, 'preview-duration.ts'),
     '@cutia-desktop/director-preview-overlay': resolve(native, 'DirectorPreviewOverlay.tsx'),
+    '@cutia-desktop/mask-overlay': resolve(native, 'MaskOverlay.tsx'),
     '@cutia-desktop/director-generation-placeholder': resolve(
       native,
       'DirectorGenerationPlaceholder.tsx'
@@ -2760,13 +2761,17 @@ ${hookAnchor}`
           return normalized
             .replace(
               importAnchor,
-              `${importAnchor}\nimport { useEditor } from "@/hooks/use-editor";`
+              `${importAnchor}\nimport { useEditor } from "@/hooks/use-editor";\nimport { MaskOverlay } from "@cutia-desktop/mask-overlay";`
             )
             .replace(
               canvasSizeAnchor,
               `\tconst editor = useEditor();
 \tconst { width: canvasWidth, height: canvasHeight } =
 \t\teditor.project.getActive().settings.canvasSize;`
+            )
+            .replace(
+              "\t\t\t<SelectionOverlay",
+              "\t\t\t<MaskOverlay displaySize={displaySize} />\n\t\t\t<SelectionOverlay"
             )
         }
         if (file === `${prefix}/components/editor/panels/preview/selection-overlay.tsx`) {

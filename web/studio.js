@@ -142,7 +142,7 @@ export async function openStudio(node, providers) {
                 payload.asset.subfolder = `CapCut/${api.user || "default"}/${payload.projectId}`;
                 payload.asset.type = "input";
             }
-            if (requiresMemberKey && payload.values?.backend === "tela") {
+            if (payload.values?.backend === "tela") {
                 const { prompt_api_key, ...telaValues } = payload.values;
                 if (telaValues.enhance_prompt === "on" && connection.provider.enhanceTelaPrompt) {
                     telaValues.optimized_prompt = await connection.provider.enhanceTelaPrompt(payload.values, onProgress);

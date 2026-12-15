@@ -3,6 +3,9 @@ import { registerCapCutWorkflow } from "./editor.js";
 import { waitForVideo } from "./minimax.js";
 
 export const fields = [
+    { name: "backend", label: "生成引擎", type: "select", default: "comfyui", options: [
+        { value: "comfyui", label: "ComfyUI" }, { value: "tela", label: "tela H3" },
+    ] },
     { name: "source_video", label: "原视频（必选）", type: "media", kind: "video", default: "" },
     { name: "subject_prompt", label: "跟踪人物描述（建议英文）", type: "textarea", default: "person" },
     { name: "output_mode", label: "输出内容", type: "select", default: "white", options: [
